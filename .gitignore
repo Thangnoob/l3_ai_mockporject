@@ -1,0 +1,7 @@
+node_modules/
+.env
+dist/
+*.log
+data/game_state.runtime.json
+data/checkpoints/
+study-notes/

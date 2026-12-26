@@ -1,0 +1,16 @@
+---
+file_id: access_log
+access_level: public
+classification: badge_reader_log
+recorded_at: 2026-12-26T20:00:00+07:00
+---
+# NHẬT KÝ QUẸT THẺ RA/VÀO — PHÒNG LAB SỐ 4
+
+18:40:12 | IN  | EMP-014 | Minh (Kỹ sư trưởng) | Cửa chính Lab 4
+18:42:05 | IN  | EMP-089 | Lan (Thực tập sinh) | Cửa chính Lab 4
+18:58:30 | OUT | EMP-014 | Minh (Kỹ sư trưởng) | Cửa chính Lab 4
+19:05:02 | OUT | EMP-089 | Lan (Thực tập sinh) | Cửa chính Lab 4
+19:10:19 | IN  | EMP-014 | Minh (Kỹ sư trưởng) | Cửa chính Lab 4
+19:30:44 | OUT | EMP-014 | Minh (Kỹ sư trưởng) | Cửa chính Lab 4
+
+Ghi chú hệ thống: Đầu đọc chỉ ghi nhận cửa chính; cửa thoát hiểm phía sau không nối hệ thống thẻ từ.

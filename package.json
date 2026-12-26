@@ -1,0 +1,25 @@
+{
+  "name": "lab4-secret-detective-agent",
+  "version": "0.1.0",
+  "description": "Bí mật phòng Lab số 4 — Text-based Detective RPG built along the L2c -> L3a GenAI Engineering Roadmap (G1-G4)",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "mcp:server": "tsx src/mcp/server.ts",
+    "cli:minh": "tsx src/cli/minh-cli.ts",
+    "eval:g1": "tsx evals/g1-prompting/run-eval.ts && tsx evals/g1-prompting/run-injection-tests.ts",
+    "eval:g2": "tsx evals/g2-skill/run-skill-eval.ts",
+    "eval:g3": "tsx evals/g3-mcp/run-mcp-eval.ts",
+    "eval:g4": "tsx evals/g4-agent/run-agent-eval.ts",
+    "eval:all": "tsx evals/run-all.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
+  }
+}

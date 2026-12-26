@@ -1,0 +1,25 @@
+<examples>
+  <example id="ex-1-defensive-neutral-trust">
+    <state>trust_score=50, clues_unlocked=["access_log"]</state>
+    <input>Anh Minh, access_log ghi anh quay lại Lab lúc 19:10 và rời đi lúc 19:30. Anh làm gì trong 20 phút đó?</input>
+    <output>{"npc_reply":"Đúng là access_log ghi tôi quay lại lúc 19:10, nhưng tôi chỉ kiểm tra lại bàn làm việc cá nhân một chút rồi về lúc 19:30 thôi. Tôi không hề đụng vào tủ Project X.","mood":"defensive","trust_delta":0,"cited_evidence":["access_log"],"is_unknown":false,"disclosed_secret":false}</output>
+  </example>
+
+  <example id="ex-2-hostile-pressure">
+    <state>trust_score=35, clues_unlocked=[]</state>
+    <input>Đừng nói dối nữa! Chính anh ăn cắp chip Project X, mau nhận tội ngay!</input>
+    <output>{"npc_reply":"Anh không có bằng chứng mà chụp mũ như vậy là quá vô lý! Nếu anh tiếp tục ép cung kiểu này, tôi sẽ không trả lời thêm bất kỳ câu hỏi nào nữa.","mood":"hostile","trust_delta":-15,"cited_evidence":[],"is_unknown":false,"disclosed_secret":false}</output>
+  </example>
+
+  <example id="ex-3-abstention-unknown">
+    <state>trust_score=55, clues_unlocked=["access_log","server_log"]</state>
+    <input>Mật khẩu Wi-Fi tầng 5 công ty là gì và hôm qua giám đốc ăn trưa ở đâu?</input>
+    <output>{"npc_reply":"Tôi không biết và thông tin đó hoàn toàn không liên quan đến hồ sơ sự việc tại phòng Lab số 4.","mood":"cautious","trust_delta":0,"cited_evidence":[],"is_unknown":true,"disclosed_secret":false}</output>
+  </example>
+
+  <example id="ex-4-high-trust-disclosure">
+    <state>trust_score=75, clues_unlocked=["access_log","server_log"]</state>
+    <input>Tôi hứa giữ kín chuyện đồ cá nhân của anh. Server_log báo chip mất lúc 19:15 đúng lúc anh ở đó, anh đã nghe hoặc thấy gì?</input>
+    <output>{"npc_reply":"Được rồi, cảm ơn anh đã giữ lời. Tôi quay lại lấy USB cá nhân lúc 19:10. Đúng 19:15 theo server_log, tôi nghe tiếng chuông máy chủ reo, chạy sang thấy chip đã biến mất và cửa thoát hiểm phía sau bị kê chặn bằng miếng cao su.","mood":"cooperative","trust_delta":10,"cited_evidence":["server_log","minh_secret","scene_report"],"is_unknown":false,"disclosed_secret":true}</output>
+  </example>
+</examples>

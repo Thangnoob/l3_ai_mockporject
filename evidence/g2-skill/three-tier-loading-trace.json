@@ -1,0 +1,63 @@
+{
+  "skill": "case-evidence-audit",
+  "tier1_startup_bytes": 752,
+  "tier2_activation_bytes": 1885,
+  "tier3_on_demand_bytes": 3313,
+  "any_script_source_loaded": false,
+  "events": [
+    {
+      "tier": 1,
+      "stage": "startup_metadata",
+      "skillName": "case-evidence-audit",
+      "resource": "case-evidence-audit/SKILL.md (frontmatter only)",
+      "bytesLoadedIntoContext": 420,
+      "sourceCodeLoadedIntoContext": false,
+      "timestamp": "2026-12-26T18:01:05.097Z"
+    },
+    {
+      "tier": 1,
+      "stage": "startup_metadata",
+      "skillName": "interrogation-review",
+      "resource": "interrogation-review/SKILL.md (frontmatter only)",
+      "bytesLoadedIntoContext": 332,
+      "sourceCodeLoadedIntoContext": false,
+      "timestamp": "2026-12-26T18:01:05.099Z"
+    },
+    {
+      "tier": 2,
+      "stage": "skill_activation",
+      "skillName": "case-evidence-audit",
+      "resource": "case-evidence-audit/SKILL.md (body)",
+      "bytesLoadedIntoContext": 1885,
+      "sourceCodeLoadedIntoContext": false,
+      "timestamp": "2026-12-26T18:01:05.099Z"
+    },
+    {
+      "tier": 3,
+      "stage": "on_demand_resource",
+      "skillName": "case-evidence-audit",
+      "resource": "case-evidence-audit/references/permissions-and-freedom.md",
+      "bytesLoadedIntoContext": 1334,
+      "sourceCodeLoadedIntoContext": false,
+      "timestamp": "2026-12-26T18:01:05.100Z"
+    },
+    {
+      "tier": 3,
+      "stage": "script_stdout",
+      "skillName": "case-evidence-audit",
+      "resource": "case-evidence-audit/scripts/validate-case-files.ts (stdout only)",
+      "bytesLoadedIntoContext": 1782,
+      "sourceCodeLoadedIntoContext": false,
+      "timestamp": "2026-12-26T18:01:05.101Z"
+    },
+    {
+      "tier": 3,
+      "stage": "script_stdout",
+      "skillName": "case-evidence-audit",
+      "resource": "case-evidence-audit/scripts/validate-case-files.ts (stdout only)",
+      "bytesLoadedIntoContext": 197,
+      "sourceCodeLoadedIntoContext": false,
+      "timestamp": "2026-12-26T18:01:05.101Z"
+    }
+  ]
+}

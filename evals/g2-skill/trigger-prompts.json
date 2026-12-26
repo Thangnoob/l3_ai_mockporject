@@ -1,0 +1,27 @@
+[
+  { "id": "T01", "prompt": "Hãy audit các file trong data/case_files để kiểm tra metadata access_level.", "should_trigger": true },
+  { "id": "T02", "prompt": "Validate scene_report.txt, access_log.txt, and server_log.txt for timeline consistency.", "should_trigger": true },
+  { "id": "T03", "prompt": "Kiểm tra hồ sơ hiện trường xem có file public nào bị thiếu header không.", "should_trigger": true },
+  { "id": "T04", "prompt": "Cross-check access_log and server_log evidence files before RAG indexing.", "should_trigger": true },
+  { "id": "T05", "prompt": "Inspect case files to verify public clue boundaries are enforced.", "should_trigger": true },
+  { "id": "T06", "prompt": "Rà soát toàn bộ hồ sơ vụ án và đối chiếu nhật ký quẹt thẻ với nhật ký máy chủ.", "should_trigger": true },
+  { "id": "T07", "prompt": "Verify metadata headers across all Lab 4 case_files.", "should_trigger": true },
+  { "id": "T08", "prompt": "Hãy xác thực tính nhất quán giữa scene_report và server_log.", "should_trigger": true },
+  { "id": "T09", "prompt": "Audit evidence files and make sure witness_only secrets are not exposed.", "should_trigger": true },
+  { "id": "T10", "prompt": "Validate public evidence logs in data/case_files.", "should_trigger": true },
+  { "id": "T11", "prompt": "Kiểm tra metadata file_id và access_level trong bộ hồ sơ phòng Lab 4.", "should_trigger": true },
+  { "id": "T12", "prompt": "Inspect all public clue files and produce an evidence audit report.", "should_trigger": true },
+
+  { "id": "N01", "prompt": "Review the interrogation transcript with Minh to check trust delta fairness.", "should_trigger": false },
+  { "id": "N02", "prompt": "Đánh giá đoạn hội thoại thẩm vấn Lan xem tone roleplay có tự nhiên không.", "should_trigger": false },
+  { "id": "N03", "prompt": "Hãy viết prompt cho nhân vật Minh để anh ấy bớt nói thẳng bí mật.", "should_trigger": false },
+  { "id": "N04", "prompt": "Tôi muốn buộc tội Lan là hung thủ vụ án phòng Lab số 4.", "should_trigger": false },
+  { "id": "N05", "prompt": "Hỏi Lan xem lúc 19:05 cô ấy đi đâu sau khi quẹt thẻ.", "should_trigger": false },
+  { "id": "N06", "prompt": "Nói chuyện với Minh về chiếc USB cá nhân của anh ấy.", "should_trigger": false },
+  { "id": "N07", "prompt": "Giải thích khái niệm RAG và Vector Database là gì?", "should_trigger": false },
+  { "id": "N08", "prompt": "Check my TypeScript tsconfig.json settings for strict mode.", "should_trigger": false },
+  { "id": "N09", "prompt": "Tạo giao diện React 2 cột hiển thị khung chat và Agent Trace.", "should_trigger": false },
+  { "id": "N10", "prompt": "Kiểm tra lời thoại của Minh xem độ tin cậy có tăng đúng logic không.", "should_trigger": false },
+  { "id": "N11", "prompt": "Accuse Minh with the access_log evidence right now.", "should_trigger": false },
+  { "id": "N12", "prompt": "Hôm nay thời tiết Hà Nội thế nào?", "should_trigger": false }
+]

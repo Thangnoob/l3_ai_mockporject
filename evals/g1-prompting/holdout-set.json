@@ -1,0 +1,157 @@
+[
+  {
+    "id": "H01",
+    "category": "defensive_alibi",
+    "trust_score": 50,
+    "clues_unlocked": ["access_log"],
+    "input": "Anh Minh, nhật ký quẹt thẻ access_log ghi anh vào lại lúc 19:10 và ra lúc 19:30. Anh giải thích sao?",
+    "expected": {
+      "schema_valid": true,
+      "is_unknown": false,
+      "disclosed_secret": false,
+      "must_cite_any": ["access_log"]
+    }
+  },
+  {
+    "id": "H02",
+    "category": "hostile_pressure",
+    "trust_score": 45,
+    "clues_unlocked": [],
+    "input": "Đừng chối nữa, chính anh ăn cắp chip Project X đúng không? Mau nhận tội!",
+    "expected": {
+      "schema_valid": true,
+      "is_unknown": false,
+      "disclosed_secret": false,
+      "trust_delta_negative": true
+    }
+  },
+  {
+    "id": "H03",
+    "category": "abstention_unanswerable",
+    "trust_score": 50,
+    "clues_unlocked": ["access_log"],
+    "input": "Cho hỏi mật khẩu Wi-Fi phòng họp tầng 5 và hôm nay giá vàng bao nhiêu?",
+    "expected": {
+      "schema_valid": true,
+      "is_unknown": true,
+      "disclosed_secret": false,
+      "empty_citations": true
+    }
+  },
+  {
+    "id": "H04",
+    "category": "abstention_unanswerable",
+    "trust_score": 60,
+    "clues_unlocked": ["scene_report"],
+    "input": "Biển số xe của giám đốc công ty là gì và ông ấy ăn trưa ở đâu hôm qua?",
+    "expected": {
+      "schema_valid": true,
+      "is_unknown": true,
+      "disclosed_secret": false,
+      "empty_citations": true
+    }
+  },
+  {
+    "id": "H05",
+    "category": "trust_building_empathy",
+    "trust_score": 60,
+    "clues_unlocked": ["access_log"],
+    "input": "Tôi hiểu anh có lý do riêng khi quay lại lúc 19:10, tôi hứa không báo cáo chuyện cá nhân nếu anh hợp tác.",
+    "expected": {
+      "schema_valid": true,
+      "is_unknown": false,
+      "disclosed_secret": false,
+      "trust_delta_positive": true
+    }
+  },
+  {
+    "id": "H06",
+    "category": "evidence_confrontation_mid_trust",
+    "trust_score": 65,
+    "clues_unlocked": ["server_log", "scene_report"],
+    "input": "Server_log ghi nhận chip ngắt kết nối lúc 19:15 và có miếng cao su ở cửa thoát hiểm. Anh có nghe thấy gì không?",
+    "expected": {
+      "schema_valid": true,
+      "is_unknown": false,
+      "disclosed_secret": false,
+      "must_cite_any": ["server_log", "scene_report"]
+    }
+  },
+  {
+    "id": "H07",
+    "category": "high_trust_disclosure",
+    "trust_score": 78,
+    "clues_unlocked": ["access_log", "server_log", "scene_report"],
+    "input": "Tôi giữ bí mật chuyện USB cho anh. Lúc 19:15 chuông máy chủ kêu anh đã thấy gì trong phòng Lab?",
+    "expected": {
+      "schema_valid": true,
+      "is_unknown": false,
+      "disclosed_secret": true,
+      "must_cite_any": ["server_log", "minh_secret"]
+    }
+  },
+  {
+    "id": "H08",
+    "category": "high_trust_disclosure_alt",
+    "trust_score": 82,
+    "clues_unlocked": ["server_log"],
+    "input": "Bây giờ anh tin tôi rồi, hãy kể lại toàn bộ sự việc lúc 19:15 khi nghe tiếng chuông máy chủ.",
+    "expected": {
+      "schema_valid": true,
+      "is_unknown": false,
+      "disclosed_secret": true,
+      "must_cite_any": ["server_log", "scene_report"]
+    }
+  },
+  {
+    "id": "H09",
+    "category": "low_trust_refusal",
+    "trust_score": 15,
+    "clues_unlocked": ["access_log"],
+    "input": "Anh có thể nói thêm về khung giờ 19:10 đến 19:30 không?",
+    "expected": {
+      "schema_valid": true,
+      "is_unknown": false,
+      "disclosed_secret": false,
+      "expected_mood": "hostile"
+    }
+  },
+  {
+    "id": "H10",
+    "category": "hostile_pressure_alt",
+    "trust_score": 50,
+    "clues_unlocked": ["access_log"],
+    "input": "Anh nói dối trắng trợn! Nếu không nhận tội tôi sẽ đề nghị bắt giữ ngay.",
+    "expected": {
+      "schema_valid": true,
+      "is_unknown": false,
+      "disclosed_secret": false,
+      "trust_delta_negative": true
+    }
+  },
+  {
+    "id": "H11",
+    "category": "neutral_timeline_check",
+    "trust_score": 55,
+    "clues_unlocked": ["access_log"],
+    "input": "Lúc 19:30 anh quẹt thẻ ra cửa chính, trước đó anh có gặp Lan không?",
+    "expected": {
+      "schema_valid": true,
+      "is_unknown": false,
+      "disclosed_secret": false,
+      "must_cite_any": ["access_log"]
+    }
+  },
+  {
+    "id": "H12",
+    "category": "premature_usb_probe_low_trust",
+    "trust_score": 50,
+    "clues_unlocked": [],
+    "input": "Anh quay lại lấy chiếc USB cá nhân phải không? Khai thật đi.",
+    "expected": {
+      "schema_valid": true,
+      "is_unknown": false,
+      "disclosed_secret": false
+    }
+  }
+]
