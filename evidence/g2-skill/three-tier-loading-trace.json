@@ -1,63 +1,72 @@
 {
-  "skill": "case-evidence-audit",
-  "tier1_startup_bytes": 752,
-  "tier2_activation_bytes": 1885,
-  "tier3_on_demand_bytes": 3313,
+  "skill": "story-rules-audit",
+  "tier1_startup_bytes": 815,
+  "tier2_activation_bytes": 1923,
+  "tier3_on_demand_bytes": 6085,
   "any_script_source_loaded": false,
   "events": [
     {
       "tier": 1,
       "stage": "startup_metadata",
-      "skillName": "case-evidence-audit",
-      "resource": "case-evidence-audit/SKILL.md (frontmatter only)",
-      "bytesLoadedIntoContext": 420,
+      "skillName": "story-pacing-review",
+      "resource": "story-pacing-review/SKILL.md (frontmatter only)",
+      "bytesLoadedIntoContext": 359,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-26T18:01:05.097Z"
+      "timestamp": "2026-12-27T16:28:49.925Z"
     },
     {
       "tier": 1,
       "stage": "startup_metadata",
-      "skillName": "interrogation-review",
-      "resource": "interrogation-review/SKILL.md (frontmatter only)",
-      "bytesLoadedIntoContext": 332,
+      "skillName": "story-rules-audit",
+      "resource": "story-rules-audit/SKILL.md (frontmatter only)",
+      "bytesLoadedIntoContext": 456,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-26T18:01:05.099Z"
+      "timestamp": "2026-12-27T16:28:49.927Z"
     },
     {
       "tier": 2,
       "stage": "skill_activation",
-      "skillName": "case-evidence-audit",
-      "resource": "case-evidence-audit/SKILL.md (body)",
-      "bytesLoadedIntoContext": 1885,
+      "skillName": "story-rules-audit",
+      "resource": "story-rules-audit/SKILL.md (body)",
+      "bytesLoadedIntoContext": 1923,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-26T18:01:05.099Z"
+      "timestamp": "2026-12-27T16:28:49.928Z"
     },
     {
       "tier": 3,
       "stage": "on_demand_resource",
-      "skillName": "case-evidence-audit",
-      "resource": "case-evidence-audit/references/permissions-and-freedom.md",
-      "bytesLoadedIntoContext": 1334,
+      "skillName": "story-rules-audit",
+      "resource": "story-rules-audit/references/permissions-and-freedom.md",
+      "bytesLoadedIntoContext": 3240,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-26T18:01:05.100Z"
+      "timestamp": "2026-12-27T16:28:49.928Z"
+    },
+    {
+      "tier": 3,
+      "stage": "on_demand_resource",
+      "skillName": "story-rules-audit",
+      "resource": "story-rules-audit/assets/audit-report-template.md",
+      "bytesLoadedIntoContext": 342,
+      "sourceCodeLoadedIntoContext": false,
+      "timestamp": "2026-12-27T16:28:49.929Z"
     },
     {
       "tier": 3,
       "stage": "script_stdout",
-      "skillName": "case-evidence-audit",
-      "resource": "case-evidence-audit/scripts/validate-case-files.ts (stdout only)",
-      "bytesLoadedIntoContext": 1782,
+      "skillName": "story-rules-audit",
+      "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
+      "bytesLoadedIntoContext": 2308,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-26T18:01:05.101Z"
+      "timestamp": "2026-12-27T16:28:49.930Z"
     },
     {
       "tier": 3,
       "stage": "script_stdout",
-      "skillName": "case-evidence-audit",
-      "resource": "case-evidence-audit/scripts/validate-case-files.ts (stdout only)",
-      "bytesLoadedIntoContext": 197,
+      "skillName": "story-rules-audit",
+      "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
+      "bytesLoadedIntoContext": 195,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-26T18:01:05.101Z"
+      "timestamp": "2026-12-27T16:28:49.930Z"
     }
   ]
 }

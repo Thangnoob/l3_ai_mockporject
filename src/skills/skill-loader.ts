@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { validateCaseFiles } from "../../.agents/skills/case-evidence-audit/scripts/validate-case-files.ts";
+import { validateStoryRules } from "../../.agents/skills/story-rules-audit/scripts/validate-story-rules.ts";
 
 export interface SkillFrontmatter {
   name: string;
@@ -33,9 +33,7 @@ export class ThreeTierSkillLoader {
     this.skillsRoot = skillsRoot;
   }
 
-  /**
-   * TIER 1 (Startup): Load ONLY metadata (name + description) from YAML frontmatter.
-   */
+  /** TIER 1 (Startup): Load ONLY metadata (name + description). */
   discoverSkills(): SkillFrontmatter[] {
     const folders = fs
       .readdirSync(this.skillsRoot, { withFileTypes: true })
@@ -88,9 +86,7 @@ export class ThreeTierSkillLoader {
     return discovered;
   }
 
-  /**
-   * TIER 2 (Activation): Load full SKILL.md body ONLY when triggered.
-   */
+  /** TIER 2 (Activation): Load SKILL.md body ONLY when triggered. */
   activateSkill(skillName: string): string {
     const meta = this.metadataIndex.get(skillName);
     if (!meta) throw new Error(`Skill not discovered: ${skillName}`);
@@ -109,9 +105,7 @@ export class ThreeTierSkillLoader {
     return body;
   }
 
-  /**
-   * TIER 3a (On-demand reference): One level deep inside references/ or assets/.
-   */
+  /** TIER 3a (On-demand reference): One level deep inside references/ or assets/. */
   loadResource(skillName: string, relativePath: string): string {
     const meta = this.metadataIndex.get(skillName);
     if (!meta) throw new Error(`Skill not discovered: ${skillName}`);
@@ -133,19 +127,16 @@ export class ThreeTierSkillLoader {
     return content;
   }
 
-  /**
-   * TIER 3b (Script execution): Execute helper script via host runtime;
-   * ONLY stdout JSON enters agent context — never the script source code.
-   */
-  runAuditScript(skillName: string, caseDir: string, callerRole: "public" | "player" | "admin") {
-    const result = validateCaseFiles(caseDir, callerRole);
+  /** TIER 3b (Script execution): Only JSON stdout enters context, never script source. */
+  runAuditScript(skillName: string, rulesDir: string, callerRole: "public" | "player" | "judge") {
+    const result = validateStoryRules(rulesDir, callerRole);
     const stdout = JSON.stringify(result);
 
     this.trace.push({
       tier: 3,
       stage: "script_stdout",
       skillName,
-      resource: `${skillName}/scripts/validate-case-files.ts (stdout only)`,
+      resource: `${skillName}/scripts/validate-story-rules.ts (stdout only)`,
       bytesLoadedIntoContext: Buffer.byteLength(stdout, "utf8"),
       sourceCodeLoadedIntoContext: false,
       timestamp: new Date().toISOString(),
@@ -154,15 +145,12 @@ export class ThreeTierSkillLoader {
   }
 }
 
-/**
- * Spec validator for S01 (name rules, description <= 1,024 chars, folder name matches).
- */
 export function validateSkillSpec(meta: SkillFrontmatter): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
   const nameRegex = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,63}$/;
 
   if (!nameRegex.test(meta.name)) {
-    errors.push(`Invalid skill name "${meta.name}" (must be 1-64 lowercase a-z/0-9/hyphens, no leading/trailing/double hyphens)`);
+    errors.push(`Invalid skill name "${meta.name}"`);
   }
   if (meta.name !== meta.folderName) {
     errors.push(`Skill name "${meta.name}" does not match folder name "${meta.folderName}"`);
@@ -177,9 +165,6 @@ export function validateSkillSpec(meta: SkillFrontmatter): { valid: boolean; err
   return { valid: errors.length === 0, errors };
 }
 
-/**
- * Trigger router matching user prompts against Tier 1 skill metadata (S04).
- */
 export function routeSkillByDescription(
   prompt: string,
   skills: SkillFrontmatter[],
@@ -188,34 +173,32 @@ export function routeSkillByDescription(
   const lower = prompt.toLowerCase();
 
   if (mode === "v1.0_broad") {
-    // Simulated v1.0 overly-broad trigger matching any mention of "lab", "case", "review", "minh"
-    if (/(lab|case|hồ sơ|kiểm tra|review|evidence|file|log|minh|lan)/i.test(lower)) {
-      return "case-evidence-audit";
+    if (/(story|truyện|rule|luật|kiểm tra|review|minh|lan|khung|rag)/i.test(lower)) {
+      return "story-rules-audit";
     }
     return null;
   }
 
-  // v1.1 engineered description routing: domain nouns + action verbs + explicit negative boundary
   const negativeForAudit =
-    /(hội thoại|transcript|lời thoại|nhập vai|roleplay|trust\s*delta|độ tin cậy|buộc tội|accuse|kết tội|viết prompt|nói chuyện với minh|hỏi lan)/i.test(
+    /(lời thoại|dialogue|pacing|nhịp truyện|hài hước|emoji|giọng văn|chấm điểm màn|judge\s+(level|solution)|buộc tội|viết câu chuyện|xếp khung)/i.test(
       lower
     );
   const auditVerb =
     /(audit|verify|validate|cross-check|inspect|kiểm tra|xác thực|đối chiếu|rà soát)/i.test(lower);
   const auditNoun =
-    /(case_files|case files|scene_report|access_log|server_log|evidence|hồ sơ|metadata|access_level|manh mối công khai|nhật ký)/i.test(
+    /(story_rules|rule files|bedroom_rules|bus_stop_rules|school_rules|library_rules|luật|quy tắc|rag|metadata|access_level|chuyển trạng thái|state transition)/i.test(
       lower
     );
 
   if (auditVerb && auditNoun && !negativeForAudit) {
-    return skills.find((s) => s.name === "case-evidence-audit")?.name ?? null;
+    return skills.find((s) => s.name === "story-rules-audit")?.name ?? null;
   }
 
-  const reviewMatch =
-    /(transcript|hội thoại|lời thoại|trust|roleplay|pacing|độ tin cậy)/i.test(lower) &&
+  const pacingMatch =
+    /(pacing|nhịp truyện|lời thoại|dialogue|emoji|giọng văn|narration)/i.test(lower) &&
     /(review|đánh giá|kiểm tra|check)/i.test(lower);
-  if (reviewMatch) {
-    return skills.find((s) => s.name === "interrogation-review")?.name ?? null;
+  if (pacingMatch) {
+    return skills.find((s) => s.name === "story-pacing-review")?.name ?? null;
   }
 
   return null;
