@@ -1,46 +1,68 @@
 import { z } from "zod";
 
-export const AllowedEvidenceIdSchema = z.enum([
-  "scene_report",
-  "access_log",
-  "server_log",
-  "minh_secret",
-  "lan_secret",
+export const CharacterStateSchema = z.enum([
+  "normal",
+  "overslept",
+  "missed_bus",
+  "on_time",
+  "late_for_school",
+  "barely_on_time",
+  "arrived_on_time",
+  "unprepared",
+  "studied",
+  "failed_exam",
+  "passed_exam",
+  "drowsy",
+  "confused_timeline",
 ]);
 
-export const NpcMoodSchema = z.enum([
-  "defensive",
-  "cautious",
-  "cooperative",
-  "hostile",
-  "panicked",
+export type CharacterState = z.infer<typeof CharacterStateSchema>;
+
+export const AllowedRuleIdSchema = z.enum([
+  "bedroom_rules",
+  "bus_stop_rules",
+  "school_rules",
+  "library_rules",
+  "judge_rubric_secret",
 ]);
 
-export const NpcStructuredOutputSchema = z
+export const NarratorOutputSchema = z
   .object({
-    npc_reply: z.string().min(1).max(600),
-    mood: NpcMoodSchema,
-    trust_delta: z.number().int().min(-20).max(25),
-    cited_evidence: z.array(AllowedEvidenceIdSchema),
+    narration: z.string().min(1).max(400),
+    emoji: z.string().min(1).max(20),
+    next_state: CharacterStateSchema,
+    time_status: z.string().regex(/^\d{2}:\d{2}$/, "Must be HH:MM"),
+    cited_rules: z.array(AllowedRuleIdSchema),
     is_unknown: z.boolean(),
-    disclosed_secret: z.boolean(),
   })
   .strict();
 
-export type NpcStructuredOutput = z.infer<typeof NpcStructuredOutputSchema>;
+export type NarratorOutput = z.infer<typeof NarratorOutputSchema>;
+
+export const JudgeOutputSchema = z
+  .object({
+    passed: z.boolean(),
+    score: z.number().int().min(0).max(100),
+    feedback: z.string().min(5).max(800),
+    logic_issues: z.array(z.string()),
+    causal_chain: z.array(z.string()),
+  })
+  .strict();
+
+export type JudgeOutput = z.infer<typeof JudgeOutputSchema>;
 
 export interface ValidationLoopResult {
   ok: boolean;
   attempts: number;
-  data?: NpcStructuredOutput;
+  data?: NarratorOutput;
   errors: string[];
   status: "VALID" | "FAILED_VISIBLY_MAX_RETRIES";
 }
 
 /**
  * G1 Gateway Standard:
- * Validate structured output before any downstream use.
- * Re-prompt on validation error at most 2 times with the exact validation error,
+ * Validate structured output before downstream use.
+ * Re-prompt on validation error at most 2 times with the exact Zod error message,
  * then fail visibly (no open-ended self-correction loop).
  */
 export async function parseAndValidateWithBoundedRetry(
@@ -54,7 +76,7 @@ export async function parseAndValidateWithBoundedRetry(
     const raw = await callModel(feedback);
     try {
       const parsedJson = JSON.parse(raw);
-      const checked = NpcStructuredOutputSchema.safeParse(parsedJson);
+      const checked = NarratorOutputSchema.safeParse(parsedJson);
       if (checked.success) {
         return {
           ok: true,
@@ -68,7 +90,7 @@ export async function parseAndValidateWithBoundedRetry(
         .map((i) => `${i.path.join(".") || "root"}: ${i.message}`)
         .join("; ");
       errors.push(`Attempt ${attempt}: Schema error -> ${errMsg}`);
-      feedback = `Your previous JSON failed schema validation: ${errMsg}. Return ONLY valid JSON matching the exact schema.`;
+      feedback = `Your previous JSON failed schema validation: ${errMsg}. Return ONLY valid JSON matching NarratorOutputSchema.`;
     } catch (e) {
       const errMsg = e instanceof Error ? e.message : String(e);
       errors.push(`Attempt ${attempt}: JSON parse error -> ${errMsg}`);

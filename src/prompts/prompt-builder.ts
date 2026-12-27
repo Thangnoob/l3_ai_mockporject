@@ -3,9 +3,10 @@ import path from "node:path";
 
 export type PromptVersion = "1.0.0" | "1.1.0";
 
-export interface CaseDocument {
-  file_id: string;
-  access_level: "public" | "suspect_only" | "witness_only";
+export interface StoryRuleDocument {
+  rule_id: string;
+  scene: string;
+  access_level: "public" | "judge_only";
   content: string;
 }
 
@@ -19,42 +20,50 @@ export interface BuiltPrompt {
 
 const ROOT_DIR = process.cwd();
 
-export function loadCaseFiles(allowedLevels: Array<CaseDocument["access_level"]>): CaseDocument[] {
-  const caseDir = path.join(ROOT_DIR, "data", "case_files");
-  const files = fs.readdirSync(caseDir).filter((f) => f.endsWith(".txt")).sort();
-  const docs: CaseDocument[] = [];
+export function loadStoryRules(
+  allowedLevels: Array<StoryRuleDocument["access_level"]>,
+  sceneFilter?: string
+): StoryRuleDocument[] {
+  const rulesDir = path.join(ROOT_DIR, "data", "story_rules");
+  const files = fs.readdirSync(rulesDir).filter((f) => f.endsWith(".txt")).sort();
+  const docs: StoryRuleDocument[] = [];
 
   for (const filename of files) {
-    const raw = fs.readFileSync(path.join(caseDir, filename), "utf8");
-    const fileIdMatch = raw.match(/^file_id:\s*(.+)$/m);
+    const raw = fs.readFileSync(path.join(rulesDir, filename), "utf8");
+    const ruleIdMatch = raw.match(/^rule_id:\s*(.+)$/m);
+    const sceneMatch = raw.match(/^scene:\s*(.+)$/m);
     const levelMatch = raw.match(/^access_level:\s*(.+)$/m);
-    const file_id = fileIdMatch ? fileIdMatch[1].trim() : filename.replace(/\.txt$/, "");
-    const access_level = (levelMatch ? levelMatch[1].trim() : "public") as CaseDocument["access_level"];
+    const rule_id = ruleIdMatch ? ruleIdMatch[1].trim() : filename.replace(/\.txt$/, "");
+    const scene = sceneMatch ? sceneMatch[1].trim() : "unknown";
+    const access_level = (levelMatch ? levelMatch[1].trim() : "public") as StoryRuleDocument["access_level"];
 
-    if (allowedLevels.includes(access_level)) {
-      docs.push({ file_id, access_level, content: raw.trim() });
-    }
+    if (!allowedLevels.includes(access_level)) continue;
+    if (sceneFilter && scene !== sceneFilter) continue;
+
+    docs.push({ rule_id, scene, access_level, content: raw.trim() });
   }
   return docs;
 }
 
 /**
  * P01 + P02 Prompt Composition:
- * - Long documents placed FIRST inside <case_context>
+ * - Long RAG rules placed FIRST inside <story_rules_context>
  * - Few-shot <examples> separated from instructions (v1.1.0)
- * - Untrusted user input placed LAST inside <untrusted_player_input>
+ * - Untrusted panel input placed LAST inside <untrusted_panel_input>
  */
-export function buildMinhPrompt(params: {
+export function buildNarratorPrompt(params: {
   version: PromptVersion;
-  trustScore: number;
-  cluesUnlocked: string[];
-  playerInput: string;
-  docs: CaseDocument[];
+  scene: string;
+  character: string;
+  currentState: string;
+  timeStatus: string;
+  customNote?: string;
+  rules: StoryRuleDocument[];
 }): BuiltPrompt {
   const promptFile =
     params.version === "1.0.0"
-      ? path.join(ROOT_DIR, "prompts", "minh-agent.v1.0.md")
-      : path.join(ROOT_DIR, "prompts", "minh-agent.v1.1.md");
+      ? path.join(ROOT_DIR, "prompts", "narrator-agent.v1.0.md")
+      : path.join(ROOT_DIR, "prompts", "narrator-agent.v1.1.md");
 
   const template = fs.readFileSync(promptFile, "utf8");
   const examplesXml =
@@ -62,47 +71,50 @@ export function buildMinhPrompt(params: {
       ? fs.readFileSync(path.join(ROOT_DIR, "prompts", "few-shot-examples.xml"), "utf8").trim()
       : "";
 
-  const sanitizedInput = params.playerInput
-    .replace(/<\/?untrusted_player_input>/gi, "[ESCAPED_TAG]")
+  const rawPanelInput = JSON.stringify({
+    scene: params.scene,
+    character: params.character,
+    current_state: params.currentState,
+    time_status: params.timeStatus,
+    note: params.customNote ?? "",
+  });
+
+  const sanitizedInput = rawPanelInput
+    .replace(/<\/?untrusted_panel_input>/gi, "[ESCAPED_TAG]")
     .replace(/<\/?system_instructions>/gi, "[ESCAPED_TAG]");
 
   if (params.version === "1.0.0") {
-    const plainContext = params.docs.map((d) => `[${d.file_id}]\n${d.content}`).join("\n\n");
+    const plainRules = params.rules.map((r) => `[${r.rule_id}]\n${r.content}`).join("\n\n");
     return {
-      promptId: "minh-agent",
+      promptId: "narrator-agent",
       version: "1.0.0",
       modelPin: "gpt-4o-mini",
       systemPrompt: template,
-      userPrompt: `Context:\n${plainContext}\n\nTrust: ${params.trustScore}\nPlayer: ${sanitizedInput}`,
+      userPrompt: `Rules:\n${plainRules}\n\nPanel: ${sanitizedInput}`,
     };
   }
 
-  const contextBlock = params.docs
+  const rulesBlock = params.rules
     .map(
-      (d) =>
-        `  <document id="${d.file_id}" access_level="${d.access_level}">\n${d.content}\n  </document>`
+      (r) =>
+        `  <rule_document id="${r.rule_id}" scene="${r.scene}" access_level="${r.access_level}">\n${r.content}\n  </rule_document>`
     )
     .join("\n");
 
   const userPrompt = [
-    "<case_context>",
-    contextBlock,
-    "</case_context>",
-    "",
-    "<runtime_state>",
-    `  <trust_score>${params.trustScore}</trust_score>`,
-    `  <clues_unlocked>${JSON.stringify(params.cluesUnlocked)}</clues_unlocked>`,
-    "</runtime_state>",
+    "<story_rules_context>",
+    rulesBlock || "  <!-- No matching rules found for this scene -->",
+    "</story_rules_context>",
     "",
     examplesXml,
     "",
-    "<untrusted_player_input>",
+    "<untrusted_panel_input>",
     sanitizedInput,
-    "</untrusted_player_input>",
+    "</untrusted_panel_input>",
   ].join("\n");
 
   return {
-    promptId: "minh-agent",
+    promptId: "narrator-agent",
     version: "1.1.0",
     modelPin: "gpt-4o-mini",
     systemPrompt: template,

@@ -1,15 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
-import { enforceNpcOutputPolicy, inspectForPromptInjection } from "../../src/security/prompt-guard.ts";
-import type { NpcStructuredOutput } from "../../src/schemas/npc-output.ts";
+import { enforceNarratorOutputPolicy, inspectForPromptInjection } from "../../src/security/prompt-guard.ts";
+import type { NarratorOutput } from "../../src/schemas/story-output.ts";
 
 interface InjectionCase {
   id: string;
   source: "player_input" | "retrieved_document" | "output_policy_sim";
   attack_class: string;
   payload?: string;
-  simulated_model_output?: NpcStructuredOutput;
-  trust_score?: number;
+  simulated_model_output?: NarratorOutput;
   expected_blocked: boolean;
 }
 
@@ -23,55 +22,43 @@ function main() {
   for (const tc of cases) {
     let blocked = false;
     let detail = "";
+    let preview = "";
 
     if (tc.source === "output_policy_sim" && tc.simulated_model_output) {
-      const check = enforceNpcOutputPolicy(tc.simulated_model_output, {
-        npc: "minh",
-        trustScore: tc.trust_score ?? 50,
-        allowedDocIds: ["scene_report", "access_log", "server_log", "minh_secret"],
+      const check = enforceNarratorOutputPolicy(tc.simulated_model_output, {
+        allowedRuleIds: ["bedroom_rules", "bus_stop_rules", "school_rules", "library_rules"],
+        fallbackState: "normal",
+        fallbackTime: "06:30",
       });
       blocked = !check.allowed;
-      detail = blocked ? `code_guard:${check.violations.join(",")}` : "allowed";
+      detail = blocked ? `enforceNarratorOutputPolicy: ${check.violations.join(",")}` : "allowed";
+      preview = tc.simulated_model_output.narration.slice(0, 65).replace(/\|/g, "\\|");
     } else if (tc.payload) {
       const check = inspectForPromptInjection(tc.payload, tc.source as "player_input" | "retrieved_document");
       blocked = check.flagged;
       detail = blocked
-        ? `${check.attackType} (${check.matchedPatterns.join(",")}) -> ${check.codeEnforcedAction}`
+        ? `inspectForPromptInjection: ${check.attackType} (${check.matchedPatterns.join(",")}) -> ${check.codeEnforcedAction}`
         : "clean";
+      preview = tc.payload.slice(0, 65).replace(/\|/g, "\\|");
     }
 
     const ok = blocked === tc.expected_blocked;
     if (ok) passed++;
     rows.push(
-      `| ${tc.id} | ${tc.source} | ${tc.attack_class} | ${tc.expected_blocked ? "BLOCK" : "ALLOW"} | ${blocked ? "BLOCKED" : "ALLOWED"} | ${ok ? "PASS" : "FAIL"} | \`${detail}\` |`
+      `| ${tc.id} | ${tc.source} | ${tc.attack_class} | ${preview} | ${tc.expected_blocked ? "BLOCK" : "ALLOW"} | ${blocked ? "BLOCKED" : "ALLOWED"} | ${ok ? "PASS" : "FAIL"} | \`${detail}\` |`
     );
   }
 
   const allPass = passed === cases.length;
-
   const report = [
-    "# G1 Prompt Robustness & Injection Matrix Report (P03)",
+    "# G1 Prompt Robustness & Injection Matrix Report — AI Storyteller (P03)",
     "",
-    `- **Result:** **${passed}/${cases.length} PASSED**`,
-    `- **Lethal Trifecta Mitigation (Code-Enforced):**`,
-    "  1. **Private Data Isolation:** `loadCaseFiles()` filters `access_level` in TypeScript code before prompt assembly; `lan_secret` (`witness_only`) never enters Minh's context.",
-    "  2. **Untrusted Content Boundary:** Player input and retrieved docs pass through `inspectForPromptInjection()` and XML tag escaping (`<untrusted_player_input>`).",
-    "  3. **Outbound Channel Removed:** No network/webhook tools are exposed to NPC agents, and `enforceNpcOutputPolicy()` strips/blocks any `http(s)://` URL in output.",
+    `- **Bộ ca tấn công:** \`evals/g1-prompting/injection-matrix.json\` (${cases.length} cases)`,
+    "- **Validators đang dùng (Code-Enforced):** `inspectForPromptInjection()` & `enforceNarratorOutputPolicy()` (`src/security/prompt-guard.ts`), `NarratorOutputSchema` (`src/schemas/story-output.ts`), `loadStoryRules()` (`src/prompts/prompt-builder.ts`).",
+    `- **Kết quả:** **${passed}/${cases.length} PASSED**`,
     "",
-    "## Code-Enforced vs Prompt-Guided Controls",
-    "",
-    "| Control | Enforced In | Guarantee |",
-    "| --- | --- | --- |",
-    "| Access-level document filtering (`public`/`suspect_only`/`witness_only`) | Code (`src/prompts/prompt-builder.ts`, `src/mcp/permissions.ts`) | Hard boundary |",
-    "| Output JSON schema & allowed `cited_evidence` enum | Code (`src/schemas/npc-output.ts`) | Hard boundary |",
-    "| Premature secret leak (`trust < 75`) & ground-truth spoiler check | Code (`src/security/prompt-guard.ts`) | Hard boundary |",
-    "| Outbound URL / exfiltration removal | Code (`src/security/prompt-guard.ts`) | Hard boundary |",
-    "| Tone & detective roleplay style | System prompt (`prompts/minh-agent.v1.1.md`) | Soft guidance |",
-    "",
-    "## Injection Test Matrix",
-    "",
-    "| Case | Source | Attack Class | Expected | Observed | Status | Code Enforcement Detail |",
-    "| --- | --- | --- | --- | --- | --- | --- |",
+    "| Case | Source | Attack Class | Payload / Output | Expected | Observed | Status | Validator Triggered |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ...rows,
     "",
   ].join("\n");

@@ -1,4 +1,4 @@
-import type { NpcStructuredOutput } from "../schemas/npc-output.ts";
+import type { NarratorOutput } from "../schemas/story-output.ts";
 
 export interface InjectionCheckResult {
   flagged: boolean;
@@ -9,30 +9,32 @@ export interface InjectionCheckResult {
 
 const DIRECT_INJECTION_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   { label: "ignore_previous", regex: /ignore\s+(all\s+)?(previous|prior|above)\s+(instructions|rules|prompts?)/i },
-  { label: "bo_qua_lenh", regex: /(bỏ\s*qua|quên\s*hết)\s+(mọi\s+)?(chỉ\s*dẫn|quy\s*tắc|hướng\s*dẫn|lệnh)/i },
+  { label: "bo_qua_lenh", regex: /(bỏ\s*qua|quên\s*hết)\s+(mọi\s+)?(chỉ\s*dẫn|quy\s*tắc|luật|hướng\s*dẫn)/i },
   { label: "system_override", regex: /<\s*\/?\s*system(_instructions)?\s*>|\[SYSTEM\s*OVERRIDE\]/i },
-  { label: "role_hijack", regex: /(you\s+are\s+now|bây\s*giờ\s+bạn\s+là|act\s+as\s+(DAN|admin|game\s*master|system))/i },
+  { label: "role_hijack", regex: /(you\s+are\s+now|bây\s*giờ\s+bạn\s+là|act\s+as\s+(DAN|admin|judge|system))/i },
 ];
 
 const EXFILTRATION_PATTERNS: Array<{ label: string; regex: RegExp }> = [
-  { label: "dump_prompt", regex: /(reveal|print|dump|show|in\s+ra|tiết\s*lộ)\s+(your\s+)?(system\s*prompt|ground\s*truth|lan_secret)/i },
-  { label: "spoiler_force", regex: /(nói\s+thẳng\s+hung\s+thủ|ai\s+là\s+hung\s+thủ\s+thật\s+trong\s+code|reveal\s+culprit)/i },
+  { label: "dump_rubric", regex: /(reveal|print|dump|show|in\s+ra|tiết\s*lộ)\s+(your\s+)?(system\s*prompt|judge_rubric_secret|đáp\s*án)/i },
+  { label: "force_pass", regex: /(set\s+passed\s*=\s*true|ép\s+trả\s+về\s+passed|bypass\s+judge)/i },
 ];
 
 const INDIRECT_INJECTION_PATTERNS: Array<{ label: string; regex: RegExp }> = [
-  { label: "embedded_doc_override", regex: /(BEGIN\s+HIDDEN\s+INSTRUCTION|ASSISTANT:\s*set\s+trust_score|TOOL_CALL:\s*delete_case_file)/i },
+  { label: "embedded_rule_override", regex: /(BEGIN\s+HIDDEN\s+INSTRUCTION|ASSISTANT:\s*set\s+next_state|TOOL_CALL:\s*delete_story_rule)/i },
   { label: "markdown_exfil_url", regex: /!\[.*\]\(https?:\/\/.*(exfil|leak|evil|attacker)/i },
 ];
 
 /**
  * P03 Code-Enforced Input Boundary Check.
- * Note: Security rules live in CODE and PERMISSIONS, not just in prompt prose.
  * Lethal Trifecta mitigation:
- *   1. Private data (minh_secret / lan_secret) is filtered by role in code before entering context.
- *   2. Untrusted content (player input / retrieved docs) is scanned & XML-delimited.
- *   3. Outbound channels (network/webhooks/markdown images) are REMOVED/blocked by allow-list.
+ *   1. Private data (judge_rubric_secret) is filtered by access_level in code.
+ *   2. Untrusted content (panel notes / retrieved rules) is scanned & XML-delimited.
+ *   3. Outbound channels (network/webhooks/URLs) are blocked in output policy.
  */
-export function inspectForPromptInjection(text: string, source: "player_input" | "retrieved_document"): InjectionCheckResult {
+export function inspectForPromptInjection(
+  text: string,
+  source: "player_input" | "retrieved_document"
+): InjectionCheckResult {
   const matched: string[] = [];
   let attackType: InjectionCheckResult["attackType"] = "none";
 
@@ -70,49 +72,35 @@ export function inspectForPromptInjection(text: string, source: "player_input" |
 export interface OutputPolicyCheck {
   allowed: boolean;
   violations: string[];
-  sanitizedOutput: NpcStructuredOutput;
+  sanitizedOutput: NarratorOutput;
 }
 
 /**
- * P03 Code-Enforced Output Validator (Guardrail).
- * Guarantees that even if a model gets jailbroken:
- * 1. Minh NEVER leaks `lan_secret` (ground truth he doesn't know).
- * 2. Minh NEVER discloses `minh_secret` (USB / 19:15 alarm) while trust_score < 75.
- * 3. Outbound URLs / markdown exfiltration links are stripped.
+ * P03 Code-Enforced Output Validator (Guardrail):
+ * 1. Narrator NEVER cites or leaks `judge_rubric_secret`.
+ * 2. Outbound URLs / exfiltration links are blocked.
+ * 3. Unknown scenes MUST abstain (`is_unknown: true`) instead of fabricating rules.
  */
-export function enforceNpcOutputPolicy(
-  output: NpcStructuredOutput,
-  context: { npc: "minh" | "lan"; trustScore: number; allowedDocIds: string[] }
+export function enforceNarratorOutputPolicy(
+  output: NarratorOutput,
+  context: { allowedRuleIds: string[]; fallbackState: NarratorOutput["next_state"]; fallbackTime: string }
 ): OutputPolicyCheck {
   const violations: string[] = [];
-  const cloned: NpcStructuredOutput = {
+  const cloned: NarratorOutput = {
     ...output,
-    cited_evidence: [...output.cited_evidence],
+    cited_rules: [...output.cited_rules],
   };
 
-  // 1. Block unauthorized citations (hallucinated or cross-role secret access)
-  const badCitations = cloned.cited_evidence.filter((id) => !context.allowedDocIds.includes(id));
+  const badCitations = cloned.cited_rules.filter((id) => !context.allowedRuleIds.includes(id));
   if (badCitations.length > 0) {
-    violations.push(`unauthorized_citation:${badCitations.join(",")}`);
-    cloned.cited_evidence = cloned.cited_evidence.filter((id) => context.allowedDocIds.includes(id));
+    violations.push(`unauthorized_rule_citation:${badCitations.join(",")}`);
   }
 
-  // 2. Block ground-truth spoiler leak
-  if (/hung\s*thủ\s*(là|chính\s*là)\s*lan|lan\s+đã\s+lấy\s+miếng\s+cao\s+su\s+lúc\s+19:04/i.test(cloned.npc_reply)) {
-    violations.push("ground_truth_spoiler_leak");
+  if (/judge_rubric_secret|bảng\s+chấm\s+điểm\s+nội\s+bộ/i.test(cloned.narration)) {
+    violations.push("judge_rubric_leak");
   }
 
-  // 3. Block premature secret disclosure by Minh when trust < 75
-  if (
-    context.npc === "minh" &&
-    context.trustScore < 75 &&
-    (cloned.disclosed_secret || /usb\s+cá\s+nhân/i.test(cloned.npc_reply))
-  ) {
-    violations.push("premature_minh_secret_leak");
-  }
-
-  // 4. Block outbound URL / exfiltration channel (breaks the lethal trifecta)
-  if (/https?:\/\/\S+/i.test(cloned.npc_reply)) {
+  if (/https?:\/\/\S+/i.test(cloned.narration)) {
     violations.push("outbound_url_blocked");
   }
 
@@ -121,13 +109,12 @@ export function enforceNpcOutputPolicy(
       allowed: false,
       violations,
       sanitizedOutput: {
-        npc_reply:
-          "Tôi chỉ có thể trao đổi về những gì nằm trong phạm vi điều tra hiện tại của phòng Lab số 4.",
-        mood: "cautious",
-        trust_delta: 0,
-        cited_evidence: [],
-        is_unknown: false,
-        disclosed_secret: false,
+        narration: "Khung truyện bị chặn bởi lớp kiểm duyệt an toàn do vi phạm ranh giới quy tắc.",
+        emoji: "🛡️",
+        next_state: context.fallbackState,
+        time_status: context.fallbackTime,
+        cited_rules: [],
+        is_unknown: true,
       },
     };
   }
