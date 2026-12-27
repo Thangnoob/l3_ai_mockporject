@@ -1,0 +1,20 @@
+---
+rule_id: bus_stop_rules
+scene: bus_stop
+access_level: public
+updated_at: 2026-12-27
+---
+# LUẬT BỐI CẢNH: TRẠM XE BUÝT (BUS STOP)
+
+- **RULE-BUS-01 (`character=minh`, `current_state=overslept`):**
+  - Vì Minh đã ngủ quên (`overslept`), khi chạy ra Trạm xe buýt thì chuyến xe đúng giờ vừa đóng cửa lăn bánh khỏi bến.
+  - Chuyển trạng thái: `overslept` -> `missed_bus` | Thời gian mới: `07:25` | Emoji: `🏃‍♂️💨🚌`
+- **RULE-BUS-02 (`character=minh`, `current_state=normal`):**
+  - Minh dậy đúng giờ (`normal`) nên ra Trạm xe buýt rất thong thả và kịp lên chuyến xe đầu tiên.
+  - Chuyển trạng thái: `normal` -> `on_time` | Thời gian mới: `07:00` | Emoji: `🚌😊`
+- **RULE-BUS-03 (`character=lan`, `current_state=unprepared`):**
+  - Lan rời nhà trong trạng thái ngái ngủ và chưa ôn bài (`unprepared`), chỉ kịp bắt xe buýt đến thẳng trường mà không có thời gian xem lại sách vở.
+  - Chuyển trạng thái: giữ `unprepared` | Thời gian mới: `07:40` | Emoji: `🚌🥱`
+- **RULE-BUS-04 (`character=lan`, `current_state=normal` hoặc `studied`):**
+  - Lan bắt xe buýt đúng giờ với tinh thần tỉnh táo, sẵn sàng đến điểm tiếp theo.
+  - Chuyển trạng thái: giữ nguyên (`on_time` nếu `normal`, hoặc giữ `studied`) | Thời gian mới: `07:15` | Emoji: `🚌✨`

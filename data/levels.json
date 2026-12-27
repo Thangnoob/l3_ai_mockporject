@@ -1,0 +1,90 @@
+[
+  {
+    "id": "level_1_minh_late",
+    "number": 1,
+    "title": "Màn 1: Minh đi học trễ",
+    "goal": "Tạo ra một chuỗi truyện hợp lý khiến Minh đến trường muộn và bị khóa cổng.",
+    "description": "Xếp các Khung bối cảnh và Nhân vật vào 3 ô truyện sao cho trạng thái của Minh lan truyền tự nhiên từ nguyên nhân đến kết quả: đi học trễ.",
+    "max_panels": 3,
+    "target_character": "minh",
+    "target_final_state": "late_for_school",
+    "required_causal_states": ["overslept", "missed_bus", "late_for_school"],
+    "available_characters": [
+      { "id": "minh", "name": "Minh", "role": "Sinh viên hay ngủ nướng", "avatar": "🧑‍💻" }
+    ],
+    "available_scenes": [
+      { "id": "bedroom", "name": "Phòng ngủ", "icon": "🛏️", "hint": "Nơi bắt đầu buổi sáng với chiếc đồng hồ báo thức" },
+      { "id": "bus_stop", "name": "Trạm xe buýt", "icon": "🚌", "hint": "Chuyến xe buýt đi học xuất phát đúng giờ" },
+      { "id": "school", "name": "Trường học", "icon": "🏫", "hint": "Cổng trường đóng đúng 07:30 sáng" },
+      { "id": "library", "name": "Thư viện", "icon": "📚", "hint": "Khu đọc sách yên tĩnh" }
+    ],
+    "initial_time": "06:30",
+    "initial_states": { "minh": "normal", "lan": "normal" },
+    "presets": [
+      {
+        "label": "✅ Thử xếp đúng (Phòng ngủ → Xe buýt → Trường học)",
+        "panels": [
+          { "scene": "bedroom", "character": "minh" },
+          { "scene": "bus_stop", "character": "minh" },
+          { "scene": "school", "character": "minh" }
+        ]
+      },
+      {
+        "label": "❌ Thử xếp ngược logic (Trường học → Phòng ngủ → Xe buýt)",
+        "panels": [
+          { "scene": "school", "character": "minh" },
+          { "scene": "bedroom", "character": "minh" },
+          { "scene": "bus_stop", "character": "minh" }
+        ]
+      },
+      {
+        "label": "⚠️ Thử thiếu nguyên nhân (Xe buýt → Trường học → Thư viện)",
+        "panels": [
+          { "scene": "bus_stop", "character": "minh" },
+          { "scene": "school", "character": "minh" },
+          { "scene": "library", "character": "minh" }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "level_2_lan_low_grade",
+    "number": 2,
+    "title": "Màn 2: Lan bị điểm kém",
+    "goal": "Tạo ra một chuỗi truyện hợp lý khiến Lan bước vào phòng thi trong trạng thái chưa ôn bài và nhận điểm kém.",
+    "description": "Dùng lại chính Storyteller Engine này với dữ liệu nhân vật Lan: chọn chuỗi bối cảnh sao cho Lan không kịp ôn bài trước giờ kiểm tra (cẩn thận nếu cho Lan ghé Thư viện!).",
+    "max_panels": 3,
+    "target_character": "lan",
+    "target_final_state": "failed_exam",
+    "required_causal_states": ["unprepared", "failed_exam"],
+    "available_characters": [
+      { "id": "lan", "name": "Lan", "role": "Học sinh mê chơi game khuya", "avatar": "👩‍🎓" }
+    ],
+    "available_scenes": [
+      { "id": "bedroom", "name": "Phòng ngủ", "icon": "🛏️", "hint": "Chiếc máy tính sáng đèn suốt đêm trước ngày thi" },
+      { "id": "bus_stop", "name": "Trạm xe buýt", "icon": "🚌", "hint": "Đường đến trường vội vã buổi sáng" },
+      { "id": "library", "name": "Thư viện", "icon": "📚", "hint": "Nơi ôn bài tập trung hiệu quả" },
+      { "id": "school", "name": "Trường học", "icon": "🏫", "hint": "Phòng thi môn Giải tích lúc 08:00" }
+    ],
+    "initial_time": "23:30",
+    "initial_states": { "minh": "normal", "lan": "normal" },
+    "presets": [
+      {
+        "label": "✅ Thử xếp đúng (Phòng ngủ → Xe buýt → Trường học)",
+        "panels": [
+          { "scene": "bedroom", "character": "lan" },
+          { "scene": "bus_stop", "character": "lan" },
+          { "scene": "school", "character": "lan" }
+        ]
+      },
+      {
+        "label": "🔄 Thử cho Lan ôn bài (Phòng ngủ → Thư viện → Trường học)",
+        "panels": [
+          { "scene": "bedroom", "character": "lan" },
+          { "scene": "library", "character": "lan" },
+          { "scene": "school", "character": "lan" }
+        ]
+      }
+    ]
+  }
+]

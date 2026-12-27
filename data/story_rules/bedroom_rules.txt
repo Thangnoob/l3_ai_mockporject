@@ -1,0 +1,20 @@
+---
+rule_id: bedroom_rules
+scene: bedroom
+access_level: public
+updated_at: 2026-12-27
+---
+# LUẬT BỐI CẢNH: PHÒNG NGỦ (BEDROOM)
+
+- **RULE-BED-01 (`character=minh`, `current_state=normal`):**
+  - Khi Minh ở trong Phòng ngủ vào buổi sáng, chuông báo thức reo inh ỏi nhưng Minh tắt đi và trùm chăn ngủ nướng quá giờ.
+  - Chuyển trạng thái: `normal` -> `overslept` | Thời gian mới: `07:10` | Emoji: `⏰😴`
+- **RULE-BED-02 (`character=minh`, `current_state=arrived_on_time` hoặc `late_for_school`):**
+  - Minh đã ở trường rồi lại quay về phòng ngủ là nghịch lý thời gian trong buổi sáng đi học.
+  - Chuyển trạng thái: giữ `confused_timeline` | Thời gian mới: `07:50` | Emoji: `🌀🛏️`
+- **RULE-BED-03 (`character=lan`, `current_state=normal`):**
+  - Đêm trước kỳ thi, Lan ở Phòng ngủ nhưng mải mê chơi game xuyên đêm thay vì ôn bài.
+  - Chuyển trạng thái: `normal` -> `unprepared` | Thời gian mới: `02:15` | Emoji: `🎮🌙`
+- **RULE-BED-04 (`character=lan`, `current_state=studied`):**
+  - Lan đã ôn bài kỹ rồi đi ngủ sớm giữ sức khỏe cho kỳ thi.
+  - Chuyển trạng thái: giữ `studied` | Thời gian mới: `06:45` | Emoji: `😌💤`

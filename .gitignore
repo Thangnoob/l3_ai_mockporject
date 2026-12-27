@@ -5,3 +5,4 @@ dist/
 data/game_state.runtime.json
 data/checkpoints/
 study-notes/
+AGENTS.md

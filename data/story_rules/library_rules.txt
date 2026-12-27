@@ -1,0 +1,17 @@
+---
+rule_id: library_rules
+scene: library
+access_level: public
+updated_at: 2026-12-27
+---
+# LUẬT BỐI CẢNH: THƯ VIỆN (LIBRARY)
+
+- **RULE-LIB-01 (`character=lan`, `current_state=unprepared` hoặc `normal`):**
+  - Lan ghé Thư viện ôn tập cấp tốc các dạng bài trọng tâm trước giờ thi nên nắm vững kiến thức.
+  - Chuyển trạng thái: `studied` | Thời gian mới: `07:35` | Emoji: `📚💡`
+- **RULE-LIB-02 (`character=minh`, `current_state=overslept` hoặc `missed_bus`):**
+  - Minh đang buồn ngủ mà lại rẽ vào Thư viện yên tĩnh nên gục xuống bàn ngủ tiếp thay vì đến lớp.
+  - Chuyển trạng thái: `drowsy` | Thời gian mới: `07:40` | Emoji: `📚😴`
+- **RULE-LIB-03 (`character=minh`, `current_state=normal` hoặc `arrived_on_time`):**
+  - Minh ngồi đọc tài liệu buổi sáng tại Thư viện một cách bình tĩnh.
+  - Chuyển trạng thái: `studied` | Thời gian mới: `07:20` | Emoji: `📚✨`

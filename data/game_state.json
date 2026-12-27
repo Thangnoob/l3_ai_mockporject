@@ -1,15 +1,12 @@
 {
-  "case_id": "LAB4-PX-2026",
-  "case_title": "Bí mật phòng Lab số 4",
-  "phase": "INVESTIGATING",
-  "turns_left": 10,
-  "max_turns": 10,
-  "trust_score": {
-    "minh": 50,
-    "lan": 60
+  "level_id": "level_1_minh_late",
+  "workflow_phase": "EDITING",
+  "time_status": "06:30",
+  "character_states": {
+    "minh": "normal",
+    "lan": "normal"
   },
-  "clues_unlocked": [],
-  "accusation": null,
+  "panels": [],
   "result": null,
   "audit_log": []
 }

@@ -1,0 +1,23 @@
+---
+rule_id: school_rules
+scene: school
+access_level: public
+updated_at: 2026-12-27
+---
+# LUẬT BỐI CẢNH: TRƯỜNG HỌC (SCHOOL)
+
+- **RULE-SCH-01 (`character=minh`, `current_state=missed_bus`):**
+  - Do lỡ xe buýt (`missed_bus`), Minh phải chạy bộ tới Trường học lúc `07:45` và thấy bác bảo vệ đã khóa cổng.
+  - Chuyển trạng thái: `missed_bus` -> `late_for_school` | Thời gian mới: `07:45` | Emoji: `🏫🔒`
+- **RULE-SCH-02 (`character=minh`, `current_state=overslept`):**
+  - Minh ngủ quên rồi chạy thẳng tới Trường học hơi cập rập nhưng vẫn kịp lách qua cổng ngay sát giờ `07:29` (chưa bị khóa cổng, cần lỡ xe buýt mới thực sự đi trễ!).
+  - Chuyển trạng thái: `overslept` -> `barely_on_time` | Thời gian mới: `07:29` | Emoji: `🏫😅`
+- **RULE-SCH-03 (`character=minh`, `current_state=normal` hoặc `on_time`):**
+  - Minh đến Trường học sớm, cổng mở rộng và bước vào lớp đầy tự tin.
+  - Chuyển trạng thái: `arrived_on_time` | Thời gian mới: `07:15` | Emoji: `🏫✨`
+- **RULE-SCH-04 (`character=lan`, `current_state=unprepared`):**
+  - Lan bước vào phòng thi ở Trường học với cái đầu trống rỗng (`unprepared`), không làm được bài và nhận điểm kém.
+  - Chuyển trạng thái: `unprepared` -> `failed_exam` | Thời gian mới: `09:00` | Emoji: `📝😰`
+- **RULE-SCH-05 (`character=lan`, `current_state=studied` hoặc `normal` hoặc `on_time`):**
+  - Lan vào phòng thi ở Trường học với kiến thức vững vàng và hoàn thành bài kiểm tra đạt điểm cao.
+  - Chuyển trạng thái: `passed_exam` | Thời gian mới: `09:00` | Emoji: `📝🌟`
