@@ -1,13 +1,16 @@
-# Bí mật phòng Lab số 4 — Detective AI Agent (L2c → L3a Roadmap)
+# AI Storyteller — Interactive Comic Puzzle Engine
 
-Dự án Text-based Detective RPG triển khai đầy đủ bằng chứng (code + automated evals + traces) cho lộ trình **GIF.NTG L2c → L3a Technical Roadmap** từ **D1 (18/12)** đến **G4 (27/12)**:
+Ứng dụng trò chơi giải đố kể chuyện tương tác theo phong cách **Storyteller** (xếp bối cảnh + nhân vật vào khung truyện và lan truyền trạng thái nhân quả `WorldState`), xây dựng bằng **TypeScript**, **Zod**, và **Model Context Protocol (`@modelcontextprotocol/sdk`)**.
 
-- **G1 · Prompting (`P01–P03`):** XML prompt composition, 4 few-shot `<example>`, holdout evaluation (`v1.0` vs `v1.1`), bounded schema retry (max 2), và 12-case prompt injection matrix với code-enforced guardrails.
-- **G2 · Skill (`S01–S07`):** Spec-valid skills (`case-evidence-audit` v1.1.0 + sibling `interrogation-review`), three-tier loading trace, trigger precision/recall trên 24 prompts, read-only validator script, bounded 3-round loop và lifecycle changelog.
-- **G3 · Tool Calling & MCP (`T01–T03`):** Strict Zod tool schemas, live `@modelcontextprotocol/sdk` MCP Server/Client qua `StdioServerTransport` (6 tools, 4 resources, 2 prompts), và cơ chế phân quyền `allow / ask / deny` cả ở Host lẫn Server + credential scrubbing.
-- **G4 · Agent (`A01–A08`):** Bounded agent loop xử lý đủ 6 `stop_reason`, persisted plan & checkpoint resume, multi-trial `pass@3`/`pass^3` evals, least-privilege tool belt, context compaction, lifecycle hooks (`deny > ask > allow`), isolated read-only Forensic Subagent, và structured JSONL traces + failure taxonomy.
+## Các thành phần hiện đã triển khai
 
-## Chạy kiểm thử & sinh bằng chứng (Evidence)
+- **Story Rules & Levels (`data/story_rules/`, `data/levels.json`, `data/game_state.json`):** Kho luật tương tác theo từng bối cảnh (`bedroom`, `bus_stop`, `school`, `library`) có gắn metadata `access_level` (`public` / `judge_only`) cho 2 màn chơi (*Minh đi học trễ* và *Lan bị điểm kém*).
+- **Prompting & Guardrails (`prompts/`, `src/prompts/`, `src/schemas/`, `src/security/`):** Prompt `narrator-agent` v1.1.0 tách biệt chỉ dẫn, ngữ cảnh luật và input bằng thẻ XML, 4 ví dụ few-shot, Zod `.strict()` schema validation (bounded retry tối đa 2 lần) và lớp chống prompt injection + rò rỉ dữ liệu bằng code.
+- **Reusable Skills (`.agents/skills/`, `src/skills/`):** Skill `story-rules-audit` v1.1.0 (cùng sibling `story-pacing-review`) nạp 3 tầng (`ThreeTierSkillLoader`) với script kiểm định chỉ đọc `validate-story-rules.ts`.
+- **MCP Server & Permissions (`src/mcp/`, `docs/`):** MCP Server/Client giao tiếp JSON-RPC 2.0 qua `StdioServerTransport` (6 tools: `search_story_rules`, `update_character_state`, `submit_level_result`, `get_game_state`, `reset_level`, `delete_story_rule`) kèm chính sách phân quyền `allow / ask / deny` ở cả Host và Server + lọc credentials khỏi trace.
+- **Bounded Narrator Agent & Observability (`src/agent/`, `src/cli/`, `src/gateway/`, `src/observability/`):** Vòng lặp `NarratorAgent` xử lý đủ 6 `stop_reason`, giới hạn lượt/token/lặp/dao động, lưu checkpoint (`StoryStateStore`), nén ngữ cảnh (`ContextManager`), lifecycle hooks (`deny > ask > allow`), subagent cô lập ngữ cảnh (`rule-consistency-analyst`), retry gateway và structured JSONL tracing.
+
+## Chạy dự án & Kiểm thử
 
 ```bash
 npm install
@@ -15,21 +18,23 @@ npm run typecheck
 npm run eval:all
 ```
 
-Chạy thẩm vấn **Minh Agent** trực tiếp qua terminal (CLI kết nối MCP Server):
+- **Chạy Narrator Agent qua CLI (kết nối MCP Server):**
+  ```bash
+  npm run cli:narrator
+  ```
+- **Chạy demo Skill nạp 3 tầng (`story-rules-audit`):**
+  ```bash
+  npm run demo:skill
+  ```
 
-```bash
-npm run cli:minh
-```
-
-*(Mặc định chạy bằng deterministic offline adapter để eval ổn định 100%; có thể cấu hình `LLM_PROVIDER=openai` và `OPENAI_API_KEY` trong `.env` để dùng LLM thực.)*
+*(Mặc định chạy bằng offline deterministic adapter; có thể cấu hình `LLM_PROVIDER=openai` và `OPENAI_API_KEY` trong `.env` để gọi LLM thực.)*
 
 ## Cấu trúc thư mục
 
-- `data/case_files/` — 5 hồ sơ vụ án có gắn metadata `access_level` (`public`, `suspect_only`, `witness_only`) và `data/game_state.json`.
-- `prompts/` — Versioned prompts (`minh-agent.v1.0.md`, `minh-agent.v1.1.md`, `lan-agent.v1.0.md`, `few-shot-examples.xml`).
-- `.agents/skills/` — Reusable skills chuẩn spec (`case-evidence-audit/`, `interrogation-review/`).
-- `.agents/agents/` — Định nghĩa subagent cô lập ngữ cảnh (`forensic-log-analyst.md`).
-- `src/` — Schemas, Prompt Builder, Security Guard, Skill Loader, MCP Server/Client, Bounded Agent Loop, Hooks, Context Manager, State Store, Subagent, Retry Gateway, Tracer, CLI.
-- `evals/` — Bộ đánh giá tự động cho G1, G2, G3, G4.
-- `evidence/` — Báo cáo kết quả & traces sinh ra trực tiếp từ `npm run eval:all`.
-- `docs/` — Kiến trúc MCP (`g3-mcp-architecture.md`) và Threat Model (`g3-mcp-threat-model.md`).
+- `data/` — Dữ liệu màn chơi (`levels.json`), trạng thái khởi tạo (`game_state.json`) và kho luật (`story_rules/`).
+- `prompts/` — Các phiên bản prompt và bộ ví dụ few-shot.
+- `.agents/` — Skills (`.agents/skills/`) và định nghĩa Subagent (`.agents/agents/`).
+- `src/` — Mã nguồn ứng dụng (`schemas`, `prompts`, `security`, `skills`, `mcp`, `agent`, `gateway`, `observability`, `cli`).
+- `docs/` — Tài liệu kiến trúc MCP (`g3-mcp-architecture.md`) và Threat Model (`g3-mcp-threat-model.md`).
+- `evals/` — Bộ đánh giá tự động cho Prompting, Skill, MCP và Bounded Agent.
+- `evidence/` — Báo cáo kết quả đánh giá và trace sinh ra từ `evals/`.

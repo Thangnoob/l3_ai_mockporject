@@ -12,7 +12,7 @@
       "resource": "story-pacing-review/SKILL.md (frontmatter only)",
       "bytesLoadedIntoContext": 359,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-27T16:28:49.925Z"
+      "timestamp": "2026-12-27T16:59:13.142Z"
     },
     {
       "tier": 1,
@@ -21,7 +21,7 @@
       "resource": "story-rules-audit/SKILL.md (frontmatter only)",
       "bytesLoadedIntoContext": 456,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-27T16:28:49.927Z"
+      "timestamp": "2026-12-27T16:59:13.143Z"
     },
     {
       "tier": 2,
@@ -30,7 +30,7 @@
       "resource": "story-rules-audit/SKILL.md (body)",
       "bytesLoadedIntoContext": 1923,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-27T16:28:49.928Z"
+      "timestamp": "2026-12-27T16:59:13.143Z"
     },
     {
       "tier": 3,
@@ -39,7 +39,7 @@
       "resource": "story-rules-audit/references/permissions-and-freedom.md",
       "bytesLoadedIntoContext": 3240,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-27T16:28:49.928Z"
+      "timestamp": "2026-12-27T16:59:13.143Z"
     },
     {
       "tier": 3,
@@ -48,7 +48,7 @@
       "resource": "story-rules-audit/assets/audit-report-template.md",
       "bytesLoadedIntoContext": 342,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-27T16:28:49.929Z"
+      "timestamp": "2026-12-27T16:59:13.143Z"
     },
     {
       "tier": 3,
@@ -57,7 +57,7 @@
       "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
       "bytesLoadedIntoContext": 2308,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-27T16:28:49.930Z"
+      "timestamp": "2026-12-27T16:59:13.144Z"
     },
     {
       "tier": 3,
@@ -66,7 +66,7 @@
       "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
       "bytesLoadedIntoContext": 195,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-27T16:28:49.930Z"
+      "timestamp": "2026-12-27T16:59:13.144Z"
     }
   ]
 }

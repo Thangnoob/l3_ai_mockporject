@@ -1,19 +1,17 @@
 {
   "name": "ai-storyteller-engine",
   "version": "0.1.0",
-  "description": "AI Storyteller — Interactive Comic Puzzle RPG with State Propagation, MCP, Skills, Multi-Agent Orchestration & Guardrails",
+  "description": "AI Storyteller — Interactive Comic Puzzle Engine with Prompting, Skills, MCP & Bounded Agent Runtime",
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "mcp:server": "tsx src/mcp/server.ts",
     "cli:narrator": "tsx src/cli/narrator-cli.ts",
     "demo:skill": "tsx src/cli/skill-demo.ts",
-    "dev:web": "tsx src/web/server.ts",
     "eval:g1": "tsx evals/g1-prompting/run-eval.ts && tsx evals/g1-prompting/run-injection-tests.ts",
     "eval:g2": "tsx evals/g2-skill/run-skill-eval.ts && tsx evals/g2-skill/run-s06-feedback-loop.ts",
     "eval:g3": "tsx evals/g3-mcp/run-mcp-eval.ts",
     "eval:g4": "tsx evals/g4-agent/run-agent-eval.ts",
-    "eval:harness": "tsx evals/eval-harness.ts",
     "eval:all": "tsx evals/run-all.ts"
   },
   "dependencies": {
