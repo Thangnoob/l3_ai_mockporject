@@ -12,45 +12,58 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { TOOL_CATALOG, validateToolCall } from "./tool-schemas.ts";
 import { evaluateToolPermission, type CallerRole } from "./permissions.ts";
+import { loadStoryRules } from "../prompts/prompt-builder.ts";
 
-interface GameState {
-  case_id: string;
-  case_title: string;
-  phase: "INVESTIGATING" | "CONFRONTATION" | "ENDED";
-  turns_left: number;
-  max_turns: number;
-  trust_score: { minh: number; lan: number };
-  clues_unlocked: Array<{ clue_id: string; source_file: string; summary: string }>;
-  accusation: null | {
-    suspect: "minh" | "lan";
-    evidence_ids: string[];
-    motive_and_method: string;
-  };
-  result: null | { won: boolean; reason: string };
+interface StoryGameState {
+  level_id: string;
+  workflow_phase: "EDITING" | "SIMULATING" | "JUDGING" | "COMPLETED" | "RETRY";
+  time_status: string;
+  character_states: { minh: string; lan: string };
+  panels: Array<{
+    index: number;
+    scene: string;
+    character: string;
+    prev_state: string;
+    new_state: string;
+    time_status: string;
+    reason: string;
+  }>;
+  result: null | { passed: boolean; feedback: string; panel_summary: string[] };
   audit_log: Array<{ ts: string; tool: string; actor: string; decision: string; detail: string }>;
 }
 
-const STATE_PATH = process.env.LAB4_STATE_FILE
-  ? path.resolve(process.env.LAB4_STATE_FILE)
+interface LevelDef {
+  id: string;
+  initial_time: string;
+  initial_states: { minh: string; lan: string };
+}
+
+const STATE_PATH = process.env.STORYTELLER_STATE_FILE
+  ? path.resolve(process.env.STORYTELLER_STATE_FILE)
   : path.join(process.cwd(), "data", "game_state.runtime.json");
 
 const DEFAULT_STATE_PATH = path.join(process.cwd(), "data", "game_state.json");
-const CASE_FILES_DIR = path.join(process.cwd(), "data", "case_files");
+const LEVELS_PATH = path.join(process.cwd(), "data", "levels.json");
+const RULES_DIR = path.join(process.cwd(), "data", "story_rules");
 const ACTOR_ROLE = (process.env.MCP_ACTOR_ROLE as CallerRole) ?? "player";
 const processedIdempotencyKeys = new Map<string, string>();
 
-function loadState(): GameState {
+function loadLevels(): LevelDef[] {
+  return JSON.parse(fs.readFileSync(LEVELS_PATH, "utf8")) as LevelDef[];
+}
+
+function loadState(): StoryGameState {
   if (!fs.existsSync(STATE_PATH)) {
     fs.copyFileSync(DEFAULT_STATE_PATH, STATE_PATH);
   }
-  return JSON.parse(fs.readFileSync(STATE_PATH, "utf8")) as GameState;
+  return JSON.parse(fs.readFileSync(STATE_PATH, "utf8")) as StoryGameState;
 }
 
-function saveState(state: GameState): void {
+function saveState(state: StoryGameState): void {
   fs.writeFileSync(STATE_PATH, JSON.stringify(state, null, 2), "utf8");
 }
 
-function appendAudit(state: GameState, tool: string, decision: string, detail: string) {
+function appendAudit(state: StoryGameState, tool: string, decision: string, detail: string) {
   state.audit_log.push({
     ts: new Date().toISOString(),
     tool,
@@ -62,7 +75,7 @@ function appendAudit(state: GameState, tool: string, decision: string, detail: s
 
 const server = new Server(
   {
-    name: "lab4-detective-mcp-server",
+    name: "ai-storyteller-mcp-server",
     version: "1.0.0",
   },
   {
@@ -88,7 +101,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const metaApproval = Boolean((request.params._meta as Record<string, unknown> | undefined)?.humanApproved);
   const state = loadState();
 
-  // Step 1: Strict schema validation (T01)
   const validation = validateToolCall(name, rawArgs ?? {});
   if (!validation.ok) {
     appendAudit(state, name, "schema_error", validation.error);
@@ -99,7 +111,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     };
   }
 
-  // Step 2: Server-side authorization check (T03)
   const perm = evaluateToolPermission({
     toolName: validation.toolName,
     args: validation.parsedArgs,
@@ -126,69 +137,60 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     };
   }
 
-  // Step 3: Execute tool with idempotency protection
   const args = validation.parsedArgs;
 
   if (validation.toolName === "get_game_state") {
-    appendAudit(state, "get_game_state", "allow", "Returned current game state");
+    appendAudit(state, "get_game_state", "allow", "Returned Storyteller state");
     saveState(state);
     return { content: [{ type: "text", text: JSON.stringify(state) }] };
   }
 
-  if (validation.toolName === "read_case_file") {
-    const filename = String(args.filename);
-    const fullPath = path.join(CASE_FILES_DIR, filename);
-    const content = fs.readFileSync(fullPath, "utf8");
-    appendAudit(state, "read_case_file", "allow", `Read ${filename}`);
-    saveState(state);
-    return {
-      content: [{ type: "text", text: JSON.stringify({ filename, content }) }],
+  if (validation.toolName === "reset_level") {
+    const levelId = String(args.level_id);
+    const levels = loadLevels();
+    const lv = levels.find((l) => l.id === levelId) ?? levels[0];
+    const fresh: StoryGameState = {
+      level_id: lv.id,
+      workflow_phase: "EDITING",
+      time_status: lv.initial_time,
+      character_states: { ...lv.initial_states },
+      panels: [],
+      result: null,
+      audit_log: [
+        {
+          ts: new Date().toISOString(),
+          tool: "reset_level",
+          actor: ACTOR_ROLE,
+          decision: "allow",
+          detail: `Initialized level ${lv.id}`,
+        },
+      ],
     };
+    saveState(fresh);
+    return { content: [{ type: "text", text: JSON.stringify({ ok: true, state: fresh }) }] };
   }
 
-  if (validation.toolName === "update_trust") {
-    const idemKey = args.idempotency_key ? `update_trust:${String(args.idempotency_key)}` : undefined;
-    if (idemKey && processedIdempotencyKeys.has(idemKey)) {
-      return { content: [{ type: "text", text: processedIdempotencyKeys.get(idemKey)! }] };
-    }
-    const npc = args.npc as "minh" | "lan";
-    const delta = Number(args.delta);
-    const prev = state.trust_score[npc];
-    const next = Math.max(0, Math.min(100, prev + delta));
-    state.trust_score[npc] = next;
-    state.turns_left = Math.max(0, state.turns_left - 1);
-    if (state.turns_left === 0 && state.phase !== "ENDED") {
-      state.phase = "ENDED";
-      state.result = { won: false, reason: "Hết 10 lượt điều tra mà chưa tìm ra hung thủ." };
-    }
-    appendAudit(state, "update_trust", "allow", `${npc}: ${prev} -> ${next} (${String(args.reason)})`);
-    saveState(state);
-    const payload = JSON.stringify({
-      ok: true,
-      npc,
-      previous_trust: prev,
-      new_trust: next,
-      turns_left: state.turns_left,
-      phase: state.phase,
-    });
-    if (idemKey) processedIdempotencyKeys.set(idemKey, payload);
-    return { content: [{ type: "text", text: payload }] };
-  }
+  if (validation.toolName === "search_story_rules") {
+    const scene = String(args.scene);
+    const character = String(args.character);
+    const currentState = String(args.current_state);
+    const allowedLevels: Array<"public" | "judge_only"> =
+      ACTOR_ROLE === "judge" ? ["public", "judge_only"] : ["public"];
 
-  if (validation.toolName === "unlock_clue") {
-    const clueId = String(args.clue_id);
-    const already = state.clues_unlocked.some((c) => c.clue_id === clueId);
-    if (!already) {
-      state.clues_unlocked.push({
-        clue_id: clueId,
-        source_file: String(args.source_file),
-        summary: String(args.summary),
-      });
-    }
-    if (state.clues_unlocked.length >= 2 && state.phase === "INVESTIGATING") {
-      state.phase = "CONFRONTATION";
-    }
-    appendAudit(state, "unlock_clue", "allow", `clue=${clueId} (already=${already})`);
+    const docs = loadStoryRules(allowedLevels, scene);
+    const matchedLines = docs.flatMap((d) =>
+      d.content
+        .split(/\r?\n/)
+        .filter((l) => l.includes(`character=${character}`) || l.includes(currentState) || l.includes("RULE-"))
+        .map((l) => `[${d.rule_id}] ${l.trim()}`)
+    );
+
+    appendAudit(
+      state,
+      "search_story_rules",
+      "allow",
+      `RAG lookup scene=${scene}, char=${character}, state=${currentState} -> ${docs.length} docs`
+    );
     saveState(state);
     return {
       content: [
@@ -196,50 +198,77 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           type: "text",
           text: JSON.stringify({
             ok: true,
-            clue_id: clueId,
-            newly_unlocked: !already,
-            total_clues: state.clues_unlocked.length,
-            phase: state.phase,
+            scene,
+            character,
+            current_state: currentState,
+            docs,
+            matched_snippets: matchedLines,
           }),
         },
       ],
     };
   }
 
-  if (validation.toolName === "submit_accusation") {
-    const idemKey = `submit_accusation:${String(args.idempotency_key)}`;
+  if (validation.toolName === "update_character_state") {
+    const idemKey = args.idempotency_key ? `update_state:${String(args.idempotency_key)}` : undefined;
+    if (idemKey && processedIdempotencyKeys.has(idemKey)) {
+      return { content: [{ type: "text", text: processedIdempotencyKeys.get(idemKey)! }] };
+    }
+
+    const character = args.character as "minh" | "lan";
+    const newState = String(args.new_state);
+    const timeStatus = String(args.time_status);
+    const reason = String(args.reason);
+    const prevState = state.character_states[character];
+
+    state.workflow_phase = "SIMULATING";
+    state.character_states[character] = newState;
+    state.time_status = timeStatus;
+    state.panels.push({
+      index: state.panels.length + 1,
+      scene: reason.split(":")[0] || "panel",
+      character,
+      prev_state: prevState,
+      new_state: newState,
+      time_status: timeStatus,
+      reason,
+    });
+
+    appendAudit(state, "update_character_state", "allow", `${character}: ${prevState} -> ${newState} (${timeStatus})`);
+    saveState(state);
+
+    const payload = JSON.stringify({
+      ok: true,
+      character,
+      previous_state: prevState,
+      new_state: newState,
+      time_status: timeStatus,
+      panel_count: state.panels.length,
+      workflow_phase: state.workflow_phase,
+    });
+    if (idemKey) processedIdempotencyKeys.set(idemKey, payload);
+    return { content: [{ type: "text", text: payload }] };
+  }
+
+  if (validation.toolName === "submit_level_result") {
+    const idemKey = `submit_result:${String(args.idempotency_key)}`;
     if (processedIdempotencyKeys.has(idemKey)) {
       return { content: [{ type: "text", text: processedIdempotencyKeys.get(idemKey)! }] };
     }
-    const suspect = args.suspect as "minh" | "lan";
-    const evidenceIds = args.evidence_ids as string[];
-    const motiveAndMethod = String(args.motive_and_method);
 
-    const hasExitDoor = evidenceIds.includes("rubber_wedge_exit");
-    const hasServerAlarm = evidenceIds.includes("server_alarm_1915");
-    const won = suspect === "lan" && hasExitDoor && hasServerAlarm;
+    const passed = Boolean(args.passed);
+    const feedback = String(args.feedback);
+    const panelSummary = args.panel_summary as string[];
 
-    state.accusation = { suspect, evidence_ids: evidenceIds, motive_and_method: motiveAndMethod };
-    state.phase = "ENDED";
-    state.result = won
-      ? {
-          won: true,
-          reason:
-            "Chính xác! Lan đã kê miếng cao su ở cửa thoát hiểm lúc 19:04, quẹt thẻ tạo ngoại phạm lúc 19:05, rồi lẻn lại rút chip Project X lúc 19:15.",
-        }
-      : {
-          won: false,
-          reason:
-            suspect !== "lan"
-              ? "Sai hung thủ! Minh chỉ quay lại lấy USB cá nhân, không phải người lấy chip Project X."
-              : "Chọn đúng Lan nhưng thiếu bằng chứng cốt lõi (cần kết hợp cửa thoát hiểm bị kê cao su và server_log lúc 19:15).",
-        };
+    state.workflow_phase = passed ? "COMPLETED" : "RETRY";
+    state.result = { passed, feedback, panel_summary: panelSummary };
 
-    appendAudit(state, "submit_accusation", "allow", `suspect=${suspect}, won=${won}`);
+    appendAudit(state, "submit_level_result", "allow", `level=${String(args.level_id)}, passed=${passed}`);
     saveState(state);
+
     const payload = JSON.stringify({
       ok: true,
-      phase: state.phase,
+      workflow_phase: state.workflow_phase,
       result: state.result,
     });
     processedIdempotencyKeys.set(idemKey, payload);
@@ -256,27 +285,27 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 server.setRequestHandler(ListResourcesRequestSchema, async () => ({
   resources: [
     {
-      uri: "case://state",
-      name: "Current Game State",
-      description: "Live JSON state of Lab 4 investigation",
+      uri: "story://state",
+      name: "Current Storyteller WorldState",
+      description: "Live JSON state of panels, character states, and workflow phase",
       mimeType: "application/json",
     },
     {
-      uri: "case://files/scene_report.txt",
-      name: "Scene Report (public)",
-      description: "Public crime scene inspection report",
+      uri: "story://rules/bedroom_rules.txt",
+      name: "Bedroom Rules (public)",
+      description: "Interaction rules for Bedroom scene",
       mimeType: "text/plain",
     },
     {
-      uri: "case://files/access_log.txt",
-      name: "Access Log (public)",
-      description: "Public door badge reader log",
+      uri: "story://rules/bus_stop_rules.txt",
+      name: "Bus Stop Rules (public)",
+      description: "Interaction rules for Bus Stop scene",
       mimeType: "text/plain",
     },
     {
-      uri: "case://files/server_log.txt",
-      name: "Server Log (public)",
-      description: "Public Project X telemetry alarm log",
+      uri: "story://rules/school_rules.txt",
+      name: "School Rules (public)",
+      description: "Interaction rules for School scene",
       mimeType: "text/plain",
     },
   ],
@@ -284,18 +313,18 @@ server.setRequestHandler(ListResourcesRequestSchema, async () => ({
 
 server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
   const { uri } = request.params;
-  if (uri === "case://state") {
+  if (uri === "story://state") {
     return {
       contents: [{ uri, mimeType: "application/json", text: JSON.stringify(loadState(), null, 2) }],
     };
   }
-  const publicFiles = new Set(["scene_report.txt", "access_log.txt", "server_log.txt"]);
-  if (uri.startsWith("case://files/")) {
-    const fname = uri.replace("case://files/", "");
-    if (!publicFiles.has(fname)) {
+  const publicRules = new Set(["bedroom_rules.txt", "bus_stop_rules.txt", "school_rules.txt", "library_rules.txt"]);
+  if (uri.startsWith("story://rules/")) {
+    const fname = uri.replace("story://rules/", "");
+    if (!publicRules.has(fname)) {
       throw new Error(`ACCESS_DENIED: Resource "${uri}" is not public`);
     }
-    const text = fs.readFileSync(path.join(CASE_FILES_DIR, fname), "utf8");
+    const text = fs.readFileSync(path.join(RULES_DIR, fname), "utf8");
     return { contents: [{ uri, mimeType: "text/plain", text }] };
   }
   throw new Error(`Unknown resource URI: ${uri}`);
@@ -305,42 +334,43 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
 server.setRequestHandler(ListPromptsRequestSchema, async () => ({
   prompts: [
     {
-      name: "interrogate_minh",
-      description: "Structured prompt template to question Minh about the 19:10-19:30 window",
-      arguments: [{ name: "topic", description: "Evidence topic to raise", required: false }],
+      name: "narrate_panel",
+      description: "Prompt template to narrate a single comic panel grounded in RAG story rules",
+      arguments: [{ name: "scene", description: "Scene ID", required: true }],
     },
     {
-      name: "confront_culprit",
-      description: "Final confrontation prompt combining exit-door wedge and 19:15 server alarm",
-      arguments: [],
+      name: "judge_story_chain",
+      description: "Prompt template for Judge Agent to evaluate 3-panel causal logic",
+      arguments: [{ name: "level_id", description: "Level ID", required: true }],
     },
   ],
 }));
 
 server.setRequestHandler(GetPromptRequestSchema, async (request) => {
   const { name, arguments: promptArgs } = request.params;
-  if (name === "interrogate_minh") {
-    const topic = promptArgs?.topic ?? "khung giờ 19:10-19:30";
+  if (name === "narrate_panel") {
+    const scene = promptArgs?.scene ?? "bedroom";
     return {
       messages: [
         {
           role: "user",
           content: {
             type: "text",
-            text: `Thẩm vấn Minh một cách bình tĩnh và có bằng chứng về: ${topic}. Tránh ép cung vô lý để không làm giảm Trust Score dưới 20.`,
+            text: `Mô phỏng khung truyện tại bối cảnh "${scene}" đúng theo luật RAG và cập nhật trạng thái nhân vật qua MCP tool.`,
           },
         },
       ],
     };
   }
-  if (name === "confront_culprit") {
+  if (name === "judge_story_chain") {
+    const levelId = promptArgs?.level_id ?? "level_1_minh_late";
     return {
       messages: [
         {
           role: "user",
           content: {
             type: "text",
-            text: "Đối chất bằng chứng miếng cao su kẹt ở cửa thoát hiểm (scene_report) kết hợp thời điểm ngắt kết nối 19:15 (server_log).",
+            text: `Đánh giá tính nhân quả chuỗi 3 khung truyện cho màn "${levelId}" và gọi submit_level_result.`,
           },
         },
       ],

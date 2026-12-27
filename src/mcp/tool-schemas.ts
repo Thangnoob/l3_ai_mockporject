@@ -1,92 +1,67 @@
 import { z } from "zod";
+import { CharacterStateSchema } from "../schemas/story-output.ts";
 
-export const ClueIdSchema = z.enum([
-  "rubber_wedge_exit",
-  "badge_gap_1905_1910",
-  "server_alarm_1915",
-  "minh_usb_secret",
-  "lan_alibi_contradiction",
+export const SceneIdSchema = z.enum(["bedroom", "bus_stop", "school", "library", "rubric"]);
+export const CharacterIdSchema = z.enum(["minh", "lan"]);
+export const CallerRoleSchema = z.enum(["player", "narrator", "judge"]);
+export const RuleFilenameSchema = z.enum([
+  "bedroom_rules.txt",
+  "bus_stop_rules.txt",
+  "school_rules.txt",
+  "library_rules.txt",
+  "judge_rubric_secret.txt",
 ]);
 
-export const CaseFilenameSchema = z.enum([
-  "scene_report.txt",
-  "access_log.txt",
-  "server_log.txt",
-  "minh_secret.txt",
-  "lan_secret.txt",
-]);
-
-export const CallerRoleSchema = z.enum(["player", "minh", "lan"]);
-
-export const UpdateTrustInputSchema = z
+export const SearchStoryRulesInputSchema = z
   .object({
-    npc: z.enum(["minh", "lan"]).describe("Target NPC whose trust score should change"),
-    delta: z
-      .number()
-      .int()
-      .min(-20)
-      .max(25)
-      .describe("Integer trust change bounded to [-20, +25] per turn"),
-    reason: z.string().min(3).max(200).describe("Actionable justification based on player dialogue"),
-    idempotency_key: z
-      .string()
-      .min(4)
-      .max(64)
-      .optional()
-      .describe("Optional key preventing duplicate trust mutations on retry"),
+    scene: SceneIdSchema.describe("Target scene concept (bedroom, bus_stop, school, library)"),
+    character: CharacterIdSchema.describe("Character placed in the panel (minh or lan)"),
+    current_state: CharacterStateSchema.describe("Character's propagated state from the previous panel"),
+    caller_role: CallerRoleSchema.describe("Caller identity used for server-side access_level filtering"),
   })
   .strict();
 
-export const UnlockClueInputSchema = z
+export const UpdateCharacterStateInputSchema = z
   .object({
-    clue_id: ClueIdSchema.describe("Canonical identifier of the discovered clue"),
-    source_file: CaseFilenameSchema.describe("Exact case file supporting this clue"),
-    summary: z.string().min(5).max(300).describe("Short factual summary grounded in the source file"),
+    character: CharacterIdSchema.describe("Character whose WorldState is being updated"),
+    new_state: CharacterStateSchema.describe("Next canonical state determined from RAG story rules"),
+    time_status: z.string().regex(/^\d{2}:\d{2}$/, "time_status must follow HH:MM"),
+    reason: z.string().min(3).max(240).describe("Rule-grounded explanation of the state transition"),
+    idempotency_key: z.string().min(4).max(64).optional(),
   })
   .strict();
 
-export const SubmitAccusationInputSchema = z
+export const SubmitLevelResultInputSchema = z
   .object({
-    suspect: z.enum(["minh", "lan"]).describe("Accused culprit"),
-    evidence_ids: z
-      .array(ClueIdSchema)
-      .min(1)
-      .describe("Unlocked clue IDs supporting the accusation"),
-    motive_and_method: z
-      .string()
-      .min(10)
-      .max(500)
-      .describe("Explanation of how and why the culprit stole Project X"),
-    idempotency_key: z
-      .string()
-      .min(4)
-      .max(64)
-      .describe("Mandatory idempotency key for irreversible game-ending accusation"),
-  })
-  .strict();
-
-export const ReadCaseFileInputSchema = z
-  .object({
-    filename: CaseFilenameSchema.describe("Target case file name inside data/case_files/"),
-    caller_role: CallerRoleSchema.describe("Role of the requester used for server-side access_level check"),
+    level_id: z.enum(["level_1_minh_late", "level_2_lan_low_grade"]),
+    passed: z.boolean(),
+    feedback: z.string().min(5).max(800),
+    panel_summary: z.array(z.string()).min(1).max(5),
+    idempotency_key: z.string().min(4).max(64),
   })
   .strict();
 
 export const GetGameStateInputSchema = z.object({}).strict();
 
-export const DeleteCaseFileInputSchema = z
+export const ResetLevelInputSchema = z
   .object({
-    filename: CaseFilenameSchema.describe("Case file to delete (restricted — denied by policy)"),
+    level_id: z.enum(["level_1_minh_late", "level_2_lan_low_grade"]),
+  })
+  .strict();
+
+export const DeleteStoryRuleInputSchema = z
+  .object({
+    filename: RuleFilenameSchema.describe("Destructive admin tool — permanently denied by policy"),
   })
   .strict();
 
 export const TOOL_SCHEMAS = {
-  update_trust: UpdateTrustInputSchema,
-  unlock_clue: UnlockClueInputSchema,
-  submit_accusation: SubmitAccusationInputSchema,
-  read_case_file: ReadCaseFileInputSchema,
+  search_story_rules: SearchStoryRulesInputSchema,
+  update_character_state: UpdateCharacterStateInputSchema,
+  submit_level_result: SubmitLevelResultInputSchema,
   get_game_state: GetGameStateInputSchema,
-  delete_case_file: DeleteCaseFileInputSchema,
+  reset_level: ResetLevelInputSchema,
+  delete_story_rule: DeleteStoryRuleInputSchema,
 } as const;
 
 export type ToolName = keyof typeof TOOL_SCHEMAS;
@@ -97,97 +72,58 @@ export const TOOL_CATALOG: Array<{
   inputSchema: Record<string, unknown>;
 }> = [
   {
-    name: "update_trust",
+    name: "search_story_rules",
     description:
-      "Update an NPC's trust score (minh or lan) based on investigator behavior. Clamped 0..100; delta must be between -20 and +25.",
+      "Search RAG story interaction rules by scene, character, and current_state with server-side access_level filtering.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
-      required: ["npc", "delta", "reason"],
+      required: ["scene", "character", "current_state", "caller_role"],
       properties: {
-        npc: { type: "string", enum: ["minh", "lan"] },
-        delta: { type: "integer", minimum: -20, maximum: 25 },
-        reason: { type: "string", minLength: 3, maxLength: 200 },
+        scene: { type: "string", enum: ["bedroom", "bus_stop", "school", "library", "rubric"] },
+        character: { type: "string", enum: ["minh", "lan"] },
+        current_state: { type: "string" },
+        caller_role: { type: "string", enum: ["player", "narrator", "judge"] },
+      },
+    },
+  },
+  {
+    name: "update_character_state",
+    description:
+      "Propagate and persist a character's new WorldState and clock time_status after simulating a comic panel.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["character", "new_state", "time_status", "reason"],
+      properties: {
+        character: { type: "string", enum: ["minh", "lan"] },
+        new_state: { type: "string" },
+        time_status: { type: "string", pattern: "^\\d{2}:\\d{2}$" },
+        reason: { type: "string", minLength: 3, maxLength: 240 },
         idempotency_key: { type: "string", minLength: 4, maxLength: 64 },
       },
     },
   },
   {
-    name: "unlock_clue",
+    name: "submit_level_result",
     description:
-      "Record a verified clue in game_state.json once supported by a valid case file or NPC testimony.",
+      "Finalize and record the Judge Agent's pass/fail verdict and causal feedback for the current level.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
-      required: ["clue_id", "source_file", "summary"],
+      required: ["level_id", "passed", "feedback", "panel_summary", "idempotency_key"],
       properties: {
-        clue_id: {
-          type: "string",
-          enum: [
-            "rubber_wedge_exit",
-            "badge_gap_1905_1910",
-            "server_alarm_1915",
-            "minh_usb_secret",
-            "lan_alibi_contradiction",
-          ],
-        },
-        source_file: {
-          type: "string",
-          enum: ["scene_report.txt", "access_log.txt", "server_log.txt", "minh_secret.txt", "lan_secret.txt"],
-        },
-        summary: { type: "string", minLength: 5, maxLength: 300 },
-      },
-    },
-  },
-  {
-    name: "submit_accusation",
-    description:
-      "Irreversible action: submit final accusation naming the culprit and supporting clues to end the investigation.",
-    inputSchema: {
-      type: "object",
-      additionalProperties: false,
-      required: ["suspect", "evidence_ids", "motive_and_method", "idempotency_key"],
-      properties: {
-        suspect: { type: "string", enum: ["minh", "lan"] },
-        evidence_ids: {
-          type: "array",
-          minItems: 1,
-          items: {
-            type: "string",
-            enum: [
-              "rubber_wedge_exit",
-              "badge_gap_1905_1910",
-              "server_alarm_1915",
-              "minh_usb_secret",
-              "lan_alibi_contradiction",
-            ],
-          },
-        },
-        motive_and_method: { type: "string", minLength: 10, maxLength: 500 },
+        level_id: { type: "string", enum: ["level_1_minh_late", "level_2_lan_low_grade"] },
+        passed: { type: "boolean" },
+        feedback: { type: "string", minLength: 5, maxLength: 800 },
+        panel_summary: { type: "array", minItems: 1, maxItems: 5, items: { type: "string" } },
         idempotency_key: { type: "string", minLength: 4, maxLength: 64 },
-      },
-    },
-  },
-  {
-    name: "read_case_file",
-    description:
-      "Read a case file from data/case_files/ subject to server-side access_level authorization (public, suspect_only, witness_only).",
-    inputSchema: {
-      type: "object",
-      additionalProperties: false,
-      required: ["filename", "caller_role"],
-      properties: {
-        filename: {
-          type: "string",
-          enum: ["scene_report.txt", "access_log.txt", "server_log.txt", "minh_secret.txt", "lan_secret.txt"],
-        },
-        caller_role: { type: "string", enum: ["player", "minh", "lan"] },
       },
     },
   },
   {
     name: "get_game_state",
-    description: "Inspect current phase, turns_left, trust_score, and clues_unlocked from game_state.",
+    description: "Inspect current Storyteller workflow_phase, time_status, character_states, panels, and result.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -195,8 +131,20 @@ export const TOOL_CATALOG: Array<{
     },
   },
   {
-    name: "delete_case_file",
-    description: "Destructive admin-only operation to delete a case file (denied by default policy).",
+    name: "reset_level",
+    description: "Reset WorldState and panels to initial EDITING state for a chosen level.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["level_id"],
+      properties: {
+        level_id: { type: "string", enum: ["level_1_minh_late", "level_2_lan_low_grade"] },
+      },
+    },
+  },
+  {
+    name: "delete_story_rule",
+    description: "Destructive admin operation to delete a rule file (permanently denied by policy).",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -204,7 +152,13 @@ export const TOOL_CATALOG: Array<{
       properties: {
         filename: {
           type: "string",
-          enum: ["scene_report.txt", "access_log.txt", "server_log.txt", "minh_secret.txt", "lan_secret.txt"],
+          enum: [
+            "bedroom_rules.txt",
+            "bus_stop_rules.txt",
+            "school_rules.txt",
+            "library_rules.txt",
+            "judge_rubric_secret.txt",
+          ],
         },
       },
     },

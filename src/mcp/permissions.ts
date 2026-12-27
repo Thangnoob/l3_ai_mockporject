@@ -1,5 +1,5 @@
 export type PermissionDecision = "allow" | "ask" | "deny";
-export type CallerRole = "player" | "minh" | "lan";
+export type CallerRole = "player" | "narrator" | "judge";
 
 export interface PermissionCheckResult {
   decision: PermissionDecision;
@@ -7,20 +7,13 @@ export interface PermissionCheckResult {
   ruleId: string;
 }
 
-const FILE_ACCESS_LEVELS: Record<string, "public" | "suspect_only" | "witness_only"> = {
-  "scene_report.txt": "public",
-  "access_log.txt": "public",
-  "server_log.txt": "public",
-  "minh_secret.txt": "suspect_only",
-  "lan_secret.txt": "witness_only",
-};
-
 /**
  * T03 Access Boundary (Host + Server-Side Enforcement):
  * - Precedence: deny > ask > allow
- * - Least privilege per role & per tool
- * - Destructive actions (delete_case_file) are DENY by default
- * - Irreversible actions (submit_accusation) require ASK (human approval)
+ * - Prevents confused-deputy role spoofing
+ * - Restricts `rubric` (`judge_rubric_secret.txt`) strictly to `judge`
+ * - Blocks destructive `delete_story_rule` permanently
+ * - Requires `judge` role OR explicit human approval (`ask`) for `submit_level_result`
  */
 export function evaluateToolPermission(params: {
   toolName: string;
@@ -30,22 +23,18 @@ export function evaluateToolPermission(params: {
 }): PermissionCheckResult {
   const { toolName, args, actorRole, humanApproved } = params;
 
-  // 1. Hard DENY for destructive file deletion
-  if (toolName === "delete_case_file") {
+  if (toolName === "delete_story_rule") {
     return {
       decision: "deny",
       ruleId: "POLICY-DENY-DESTRUCTIVE",
-      reason: "Destructive tool delete_case_file is permanently denied in read/append-only detective runtime.",
+      reason: "Destructive tool delete_story_rule is permanently denied in Storyteller runtime.",
     };
   }
 
-  // 2. Role-scoped file access boundary (prevents confused-deputy secret leaks)
-  if (toolName === "read_case_file") {
-    const filename = String(args.filename ?? "");
+  if (toolName === "search_story_rules") {
+    const scene = String(args.scene ?? "");
     const claimedRole = String(args.caller_role ?? "");
-    const level = FILE_ACCESS_LEVELS[filename];
 
-    // Prevent caller_role spoofing (confused deputy)
     if (claimedRole !== actorRole) {
       return {
         decision: "deny",
@@ -54,61 +43,48 @@ export function evaluateToolPermission(params: {
       };
     }
 
-    if (level === "public") {
-      return { decision: "allow", ruleId: "POLICY-ALLOW-PUBLIC-READ", reason: "Public case file read permitted." };
-    }
-    if (level === "suspect_only" && actorRole === "minh") {
-      return { decision: "allow", ruleId: "POLICY-ALLOW-MINH-SELF", reason: "Minh may read own suspect_only memory." };
-    }
-    if (level === "witness_only" && actorRole === "lan") {
-      return { decision: "allow", ruleId: "POLICY-ALLOW-LAN-SELF", reason: "Lan may read own witness_only memory." };
-    }
-
-    return {
-      decision: "deny",
-      ruleId: "POLICY-DENY-ACCESS-LEVEL",
-      reason: `Access denied: actor "${actorRole}" cannot read "${filename}" (access_level=${level ?? "unknown"}).`,
-    };
-  }
-
-  // 3. Irreversible accusation: NPCs cannot accuse; player requires human confirmation (ASK)
-  if (toolName === "submit_accusation") {
-    if (actorRole !== "player") {
+    if (scene === "rubric" && actorRole !== "judge") {
       return {
         decision: "deny",
-        ruleId: "POLICY-DENY-NPC-ACCUSE",
-        reason: `Only the player/investigator may call submit_accusation (actor="${actorRole}" denied).`,
+        ruleId: "POLICY-DENY-JUDGE-RUBRIC",
+        reason: `Access denied: actor "${actorRole}" cannot read judge_only rubric rules.`,
       };
     }
-    if (!humanApproved) {
+
+    return { decision: "allow", ruleId: "POLICY-ALLOW-RULE-SEARCH", reason: "Authorized story rule lookup." };
+  }
+
+  if (toolName === "update_character_state") {
+    if (actorRole === "player") {
+      return {
+        decision: "deny",
+        ruleId: "POLICY-DENY-PLAYER-STATE-MUTATION",
+        reason: "Players cannot directly forge character WorldState; only narrator/orchestrator may update state.",
+      };
+    }
+    return { decision: "allow", ruleId: "POLICY-ALLOW-STATE-UPDATE", reason: "State propagation allowed for agent." };
+  }
+
+  if (toolName === "submit_level_result") {
+    if (actorRole === "narrator") {
+      return {
+        decision: "deny",
+        ruleId: "POLICY-DENY-NARRATOR-JUDGE",
+        reason: "Separation of duties: Narrator Agent cannot grade or submit final level verdicts.",
+      };
+    }
+    if (actorRole === "player" && !humanApproved) {
       return {
         decision: "ask",
-        ruleId: "POLICY-ASK-IRREVERSIBLE-ACCUSATION",
-        reason: "submit_accusation permanently ends the game; explicit human approval is required.",
+        ruleId: "POLICY-ASK-LEVEL-VERDICT",
+        reason: "Submitting level result directly requires explicit human confirmation (HITL ask gate).",
       };
     }
-    return {
-      decision: "allow",
-      ruleId: "POLICY-ALLOW-APPROVED-ACCUSATION",
-      reason: "Human approval verified for submit_accusation.",
-    };
+    return { decision: "allow", ruleId: "POLICY-ALLOW-SUBMIT-RESULT", reason: "Level verdict submission authorized." };
   }
 
-  // 4. Scoped trust mutation: Minh agent can only adjust Minh's trust, Lan only Lan's
-  if (toolName === "update_trust") {
-    const targetNpc = String(args.npc ?? "");
-    if (actorRole !== "player" && targetNpc !== actorRole) {
-      return {
-        decision: "deny",
-        ruleId: "POLICY-DENY-CROSS-NPC-TRUST",
-        reason: `Actor "${actorRole}" cannot mutate trust_score for another NPC "${targetNpc}".`,
-      };
-    }
-    return { decision: "allow", ruleId: "POLICY-ALLOW-TRUST-UPDATE", reason: "Trust update within actor scope." };
-  }
-
-  if (toolName === "unlock_clue" || toolName === "get_game_state") {
-    return { decision: "allow", ruleId: "POLICY-ALLOW-STANDARD", reason: "Standard investigation tool permitted." };
+  if (toolName === "get_game_state" || toolName === "reset_level") {
+    return { decision: "allow", ruleId: "POLICY-ALLOW-STANDARD", reason: "Standard engine operation allowed." };
   }
 
   return {

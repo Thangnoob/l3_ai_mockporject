@@ -13,7 +13,7 @@ export interface McpToolTrace {
   latencyMs: number;
 }
 
-export class DetectiveMcpClient {
+export class StorytellerMcpClient {
   private client: Client;
   private transport: StdioClientTransport | null = null;
   private actorRole: CallerRole;
@@ -24,7 +24,7 @@ export class DetectiveMcpClient {
     this.actorRole = options.actorRole;
     this.stateFilePath = options.stateFilePath;
     this.client = new Client(
-      { name: `lab4-host-client-${options.actorRole}`, version: "1.0.0" },
+      { name: `storyteller-client-${options.actorRole}`, version: "1.0.0" },
       { capabilities: {} }
     );
   }
@@ -44,7 +44,7 @@ export class DetectiveMcpClient {
     }
     env.MCP_ACTOR_ROLE = this.actorRole;
     if (this.stateFilePath) {
-      env.LAB4_STATE_FILE = this.stateFilePath;
+      env.STORYTELLER_STATE_FILE = this.stateFilePath;
     }
 
     this.transport = new StdioClientTransport({
@@ -69,13 +69,6 @@ export class DetectiveMcpClient {
     return this.client.listPrompts();
   }
 
-  async readResource(uri: string) {
-    return this.client.readResource({ uri });
-  }
-
-  /**
-   * Host-side validation + allow/ask/deny gate BEFORE calling MCP Server (defense-in-depth).
-   */
   async callTool(
     toolName: string,
     args: Record<string, unknown>,
@@ -84,7 +77,6 @@ export class DetectiveMcpClient {
     const started = Date.now();
     const redactedArgs = scrubCredentials(JSON.stringify(args));
 
-    // Host-side schema validation (can be bypassed explicitly only when testing server-side enforcement)
     if (!opts?.bypassHostCheckForServerTest) {
       const schemaCheck = validateToolCall(toolName, args);
       if (!schemaCheck.ok) {
