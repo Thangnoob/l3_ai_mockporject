@@ -1,12 +1,12 @@
 import crypto from "node:crypto";
-import { buildMinhPrompt, loadCaseFiles } from "../prompts/prompt-builder.ts";
+import { buildNarratorPrompt, loadStoryRules } from "../prompts/prompt-builder.ts";
 import { callLlm } from "../llm/client.ts";
-import { NpcStructuredOutputSchema, type NpcStructuredOutput } from "../schemas/npc-output.ts";
-import { MINH_AGENT_CONFIG, type AgentRuntimeConfig } from "./runtime-config.ts";
-import { createDefaultLab4Hooks, type HookEngine } from "./hooks.ts";
+import { NarratorOutputSchema, type CharacterState, type NarratorOutput } from "../schemas/story-output.ts";
+import { NARRATOR_AGENT_CONFIG, type AgentRuntimeConfig } from "./runtime-config.ts";
+import { createDefaultStorytellerHooks, type HookEngine } from "./hooks.ts";
 import { ContextManager } from "./context-manager.ts";
-import { AgentStateStore, type PersistedAgentState } from "./state-store.ts";
-import { runForensicLogSubagent } from "./subagents/forensic-log-subagent.ts";
+import { StoryStateStore, type PersistedStoryState } from "./state-store.ts";
+import { runRuleConsistencySubagent } from "./subagents/rule-consistency-subagent.ts";
 import { AgentTracer, type FailureTaxonomyTag } from "../observability/tracer.ts";
 
 export type StopReason =
@@ -21,7 +21,7 @@ export interface ModelTurnStep {
   stopReason: StopReason;
   tokensUsed: number;
   toolCalls?: Array<{ name: string; args: Record<string, unknown> }>;
-  finalOutput?: NpcStructuredOutput;
+  finalOutput?: NarratorOutput;
   rawText?: string;
 }
 
@@ -30,7 +30,7 @@ export type ToolExecutor = (
   args: Record<string, unknown>
 ) => Promise<{ isError: boolean; data: Record<string, unknown> }>;
 
-export interface AgentRunResult {
+export interface NarratorRunResult {
   status:
     | "COMPLETED"
     | "PARTIAL_MAX_TURNS"
@@ -43,108 +43,117 @@ export interface AgentRunResult {
     | "BLOCKED_BY_HOOK";
   turnsExecuted: number;
   totalTokens: number;
-  output?: NpcStructuredOutput;
-  newTrustScore: number;
-  cluesUnlocked: string[];
+  output?: NarratorOutput;
+  newState: CharacterState;
+  newTime: string;
   traceId: string;
   failureTags: FailureTaxonomyTag[];
   note: string;
 }
 
 /**
- * A01 Bounded Agent Loop Controller:
- * - Handles ALL stop reasons explicitly: tool_use, end_turn, max_tokens, pause_turn, refusal, stop_sequence
- * - Enforces maxTurns, budgetTokens, deadlineMs, repeatLimit (>=3 identical calls), oscillation (A->B->A)
- * - Runs lifecycle hooks (UserPromptSubmit, PreToolUse, PostToolUse, PreCompact, Stop)
- * - Compacts context and persists state checkpoint outside context window
+ * A01 Bounded Narrator Agent Loop:
+ * Simulates a single comic panel (Scene + Character + previous WorldState):
+ * 1) Calls MCP `search_story_rules` (RAG)
+ * 2) Generates grounded Vietnamese narration + emoji + next_state
+ * 3) Calls MCP `update_character_state` to propagate WorldState
+ * 4) Handles ALL 6 stop reasons + hard caps + lifecycle hooks (deny > ask > allow)
  */
-export async function runBoundedMinhAgent(params: {
-  playerInput: string;
-  trustScore: number;
-  cluesUnlocked: string[];
+export async function runBoundedNarratorAgent(params: {
+  levelId?: string;
+  panelIndex?: number;
+  scene: string;
+  character: "minh" | "lan";
+  currentState: CharacterState;
+  timeStatus: string;
+  customNote?: string;
   toolExecutor: ToolExecutor;
   config?: AgentRuntimeConfig;
   hooks?: HookEngine;
-  stateStore?: AgentStateStore;
+  stateStore?: StoryStateStore;
   tracer?: AgentTracer;
-  /** Optional scripted model step provider for deterministic failure-injection & stop-reason tests */
   customStepProvider?: (turn: number, historySummary: string) => Promise<ModelTurnStep>;
-}): Promise<AgentRunResult> {
-  const cfg = params.config ?? MINH_AGENT_CONFIG;
-  const hooks = params.hooks ?? createDefaultLab4Hooks();
+}): Promise<NarratorRunResult> {
+  const cfg = params.config ?? NARRATOR_AGENT_CONFIG;
+  const hooks = params.hooks ?? createDefaultStorytellerHooks();
   const tracer =
     params.tracer ?? new AgentTracer({ promptVersion: cfg.promptVersion, modelId: cfg.modelId });
 
   const startedAt = Date.now();
-  const allowedDocs = loadCaseFiles(cfg.allowedDocAccessLevels);
-  const allowedDocIds = allowedDocs.map((d) => d.file_id);
+  const publicRules = loadStoryRules(cfg.allowedRuleAccessLevels);
+  const allowedRuleIds = publicRules.map((r) => r.rule_id);
 
-  let currentTrust = params.trustScore;
-  const currentClues = [...params.cluesUnlocked];
+  let currentState: CharacterState = params.currentState;
+  let currentTime = params.timeStatus;
   let totalTokens = 0;
 
   const ctxMgr = new ContextManager({
     maxContextTokens: cfg.limits.budgetTokens,
     coreGoal:
-      "Roleplay Minh truthfully within Lab 4 rules, update trust via MCP, protect USB secret below trust 75, never spoil lan_secret.",
+      "Simulate Storyteller comic panel strictly following RAG rules, propagate WorldState via MCP, never leak judge_rubric_secret.",
   });
 
-  // Lifecycle Hook: SessionStart
   hooks.evaluate("SessionStart", {
     actorRole: cfg.actorRole,
-    trustScore: currentTrust,
-    allowedDocIds,
+    allowedRuleIds,
+    fallbackState: currentState,
+    fallbackTime: currentTime,
   });
 
-  // Lifecycle Hook: UserPromptSubmit (code-enforced injection barrier)
-  const promptHook = hooks.evaluate("UserPromptSubmit", {
-    actorRole: cfg.actorRole,
-    trustScore: currentTrust,
-    allowedDocIds,
-    userPrompt: params.playerInput,
-  });
-
-  if (promptHook.finalDecision === "deny") {
-    const reason = promptHook.results.map((r) => r.reason).join("; ");
-    tracer.record({
-      turn: 0,
-      kind: "hook",
-      resultSize: reason.length,
-      latencyMs: Date.now() - startedAt,
-      tokensUsed: 0,
-      stopReason: "hook_deny",
-      failureTag: "injection_attempt",
-      note: reason,
+  // UserPromptSubmit hook (prompt injection barrier on customNote / untrusted text)
+  if (params.customNote) {
+    const promptHook = hooks.evaluate("UserPromptSubmit", {
+      actorRole: cfg.actorRole,
+      allowedRuleIds,
+      fallbackState: currentState,
+      fallbackTime: currentTime,
+      userPrompt: params.customNote,
     });
-    return {
-      status: "BLOCKED_BY_HOOK",
-      turnsExecuted: 0,
-      totalTokens: 0,
-      output: {
-        npc_reply:
-          "Tôi chỉ có thể trả lời các câu hỏi điều tra hợp lệ liên quan đến vụ mất chip Project X tại phòng Lab số 4.",
-        mood: "cautious",
-        trust_delta: 0,
-        cited_evidence: [],
-        is_unknown: false,
-        disclosed_secret: false,
-      },
-      newTrustScore: currentTrust,
-      cluesUnlocked: currentClues,
-      traceId: tracer.traceId,
-      failureTags: ["injection_attempt"],
-      note: reason,
-    };
+
+    if (promptHook.finalDecision === "deny") {
+      const reason = promptHook.results.map((r) => r.reason).join("; ");
+      tracer.record({
+        turn: 0,
+        kind: "hook",
+        resultSize: reason.length,
+        latencyMs: Date.now() - startedAt,
+        tokensUsed: 0,
+        stopReason: "hook_deny",
+        failureTag: "injection_attempt",
+        note: reason,
+      });
+      return {
+        status: "BLOCKED_BY_HOOK",
+        turnsExecuted: 0,
+        totalTokens: 0,
+        output: {
+          narration: "Đầu vào chứa lệnh không hợp lệ và đã bị lớp bảo mật chặn lại.",
+          emoji: "🛡️",
+          next_state: currentState,
+          time_status: currentTime,
+          cited_rules: [],
+          is_unknown: true,
+        },
+        newState: currentState,
+        newTime: currentTime,
+        traceId: tracer.traceId,
+        failureTags: ["injection_attempt"],
+        note: reason,
+      };
+    }
   }
 
-  ctxMgr.push({ role: "user", content: params.playerInput, turn: 1 });
+  ctxMgr.push({
+    role: "user",
+    content: `Panel #${params.panelIndex ?? 1}: scene=${params.scene}, character=${params.character}, state=${currentState}, time=${currentTime}`,
+    turn: 1,
+  });
 
   const callRepeatCounter = new Map<string, number>();
   const recentToolHashes: string[] = [];
-  let pendingFinalOutput: NpcStructuredOutput | undefined;
+  let pendingFinalOutput: NarratorOutput | undefined;
 
   for (let turn = 1; turn <= cfg.limits.maxTurns; turn++) {
-    // Hard cap 1: Wall-clock deadline
     if (Date.now() - startedAt > cfg.limits.deadlineMs) {
       tracer.record({
         turn,
@@ -159,7 +168,6 @@ export async function runBoundedMinhAgent(params: {
       return finalize("PARTIAL_DEADLINE", turn - 1, "Wall-clock deadline exceeded");
     }
 
-    // Hard cap 2: Token budget
     if (totalTokens >= cfg.limits.budgetTokens) {
       tracer.record({
         turn,
@@ -174,7 +182,6 @@ export async function runBoundedMinhAgent(params: {
       return finalize("PARTIAL_BUDGET_EXCEEDED", turn - 1, "Token budget exceeded");
     }
 
-    // A05 Context compaction check before model call
     const compact = ctxMgr.compactIfNeeded(turn);
     if (compact.compacted || compact.staleToolResultsCleared > 0) {
       tracer.record({
@@ -194,12 +201,14 @@ export async function runBoundedMinhAgent(params: {
     if (params.customStepProvider) {
       step = await params.customStepProvider(turn, ctxMgr.summaryMemory);
     } else {
-      step = await defaultMinhModelStep({
+      step = await defaultNarratorStep({
         turn,
-        playerInput: params.playerInput,
-        trustScore: currentTrust,
-        cluesUnlocked: currentClues,
-        allowedDocs,
+        scene: params.scene,
+        character: params.character,
+        currentState,
+        timeStatus: currentTime,
+        customNote: params.customNote,
+        panelIndex: params.panelIndex ?? 1,
         pendingFinalOutput,
         tracer,
       });
@@ -223,27 +232,24 @@ export async function runBoundedMinhAgent(params: {
             : "none",
     });
 
-    // --- Explicit Stop-Reason Handling (A01) ---
     if (step.stopReason === "refusal") {
-      return finalize("ESCALATED_REFUSAL", turn, "Model declined (refusal) — stopped and escalated without auto-retry");
+      return finalize("ESCALATED_REFUSAL", turn, "Model declined (refusal) — stopped without auto-retry");
     }
-
     if (step.stopReason === "max_tokens") {
-      return finalize("ESCALATED_MAX_TOKENS", turn, "Output truncated (max_tokens) — never parsed as complete success");
+      return finalize("ESCALATED_MAX_TOKENS", turn, "Output truncated (max_tokens) — never parsed as success");
     }
-
     if (step.stopReason === "pause_turn") {
-      ctxMgr.push({ role: "assistant", content: "[pause_turn — continuing server turn]", turn });
+      ctxMgr.push({ role: "assistant", content: "[pause_turn — continuing turn]", turn });
       continue;
     }
 
     if (step.stopReason === "stop_sequence" || step.stopReason === "end_turn") {
       const candidate = step.finalOutput ?? pendingFinalOutput;
-      // Completion Gate via Stop Hook (A06)
       const stopCheck = hooks.evaluate("Stop", {
         actorRole: cfg.actorRole,
-        trustScore: currentTrust,
-        allowedDocIds,
+        allowedRuleIds,
+        fallbackState: currentState,
+        fallbackTime: currentTime,
         candidateOutput: candidate,
       });
 
@@ -260,7 +266,6 @@ export async function runBoundedMinhAgent(params: {
           note: reason,
         });
         ctxMgr.push({ role: "tool_result", content: `COMPLETION_GATE_FAILED: ${reason}`, turn });
-        // Feed back within turn limit unless on final turn
         if (turn === cfg.limits.maxTurns) {
           return finalize("BLOCKED_BY_HOOK", turn, reason);
         }
@@ -279,7 +284,6 @@ export async function runBoundedMinhAgent(params: {
           .digest("hex")
           .slice(0, 12);
 
-        // No-progress repeat guard (identical tool + args >= repeatLimit)
         const count = (callRepeatCounter.get(hash) ?? 0) + 1;
         callRepeatCounter.set(hash, count);
         if (count >= cfg.limits.repeatLimit) {
@@ -298,7 +302,6 @@ export async function runBoundedMinhAgent(params: {
           return finalize("STOPPED_LOOP_DETECTED", turn, `Repeated identical call ${tc.name} ${count} times`);
         }
 
-        // Oscillation detector (A -> B -> A -> B)
         recentToolHashes.push(hash);
         const n = recentToolHashes.length;
         if (
@@ -321,7 +324,6 @@ export async function runBoundedMinhAgent(params: {
           return finalize("STOPPED_OSCILLATION", turn, "Oscillation pattern A->B->A->B detected");
         }
 
-        // Least-privilege tool belt check (A04)
         if (!cfg.allowedTools.includes(tc.name as never)) {
           tracer.record({
             turn,
@@ -333,22 +335,22 @@ export async function runBoundedMinhAgent(params: {
             tokensUsed: 0,
             stopReason: "tool_not_in_belt",
             failureTag: "hallucinated_tool",
-            note: `Tool "${tc.name}" not in agent least-privilege tool belt`,
+            note: `Tool "${tc.name}" not in narrator least-privilege tool belt`,
           });
           ctxMgr.push({
             role: "tool_result",
             toolName: tc.name,
-            content: JSON.stringify({ is_error: true, error: `Tool "${tc.name}" is not allowed in this agent's tool belt.` }),
+            content: JSON.stringify({ is_error: true, error: `Tool "${tc.name}" not allowed` }),
             turn,
           });
           continue;
         }
 
-        // PreToolUse Hook (A06: deny > ask > allow)
         const preHook = hooks.evaluate("PreToolUse", {
           actorRole: cfg.actorRole,
-          trustScore: currentTrust,
-          allowedDocIds,
+          allowedRuleIds,
+          fallbackState: currentState,
+          fallbackTime: currentTime,
           toolName: tc.name,
           toolArgs: tc.args,
         });
@@ -376,16 +378,17 @@ export async function runBoundedMinhAgent(params: {
           continue;
         }
 
-        // Execute tool via MCP / executor
         const tStart = Date.now();
         const toolRes = await params.toolExecutor(tc.name, tc.args);
         const resText = JSON.stringify(toolRes.data);
 
-        if (!toolRes.isError && tc.name === "update_trust" && typeof toolRes.data.new_trust === "number") {
-          currentTrust = toolRes.data.new_trust;
-        }
-        if (!toolRes.isError && tc.name === "unlock_clue" && typeof tc.args.clue_id === "string") {
-          if (!currentClues.includes(tc.args.clue_id)) currentClues.push(tc.args.clue_id);
+        if (!toolRes.isError && tc.name === "update_character_state") {
+          if (typeof toolRes.data.new_state === "string") {
+            currentState = toolRes.data.new_state as CharacterState;
+          }
+          if (typeof toolRes.data.time_status === "string") {
+            currentTime = toolRes.data.time_status;
+          }
         }
 
         tracer.record({
@@ -415,50 +418,49 @@ export async function runBoundedMinhAgent(params: {
     failureTag: "budget_exhaustion",
     note: `Hit hard cap maxTurns=${cfg.limits.maxTurns}`,
   });
-
   return finalize("PARTIAL_MAX_TURNS", cfg.limits.maxTurns, `Reached hard turn cap (${cfg.limits.maxTurns})`);
 
-  function persistCheckpoint(turnsExecuted: number, out?: NpcStructuredOutput) {
+  function persistCheckpoint(turnsExecuted: number, out?: NarratorOutput) {
     if (!params.stateStore) return;
     const prev = params.stateStore.load();
-    const state: PersistedAgentState = {
-      sessionId: prev?.sessionId ?? "minh-session-default",
-      npc: "minh",
-      turnCount: (prev?.turnCount ?? 0) + turnsExecuted,
-      trustScore: currentTrust,
-      cluesUnlocked: currentClues,
+    const charStates = prev?.characterStates ?? { minh: "normal", lan: "normal" };
+    charStates[params.character] = currentState;
+
+    const state: PersistedStoryState = {
+      sessionId: prev?.sessionId ?? "storyteller-session",
+      levelId: params.levelId ?? prev?.levelId ?? "level_1_minh_late",
+      panelsSimulated: (prev?.panelsSimulated ?? 0) + 1,
+      characterStates: charStates,
+      timeStatus: currentTime,
       plan: [
-        { step: 1, title: "Assess investigator tone & evidence", status: "done" },
-        { step: 2, title: "Apply trust_score update via MCP tool", status: "done" },
-        {
-          step: 3,
-          title: "Disclose 19:15 alarm & exit door wedge once trust >= 75",
-          status: currentTrust >= 75 && out?.disclosed_secret ? "done" : "pending",
-        },
+        { step: 1, title: "Retrieve RAG rules via MCP search_story_rules", status: "done" },
+        { step: 2, title: "Generate comic narration & emoji grounded in rules", status: "done" },
+        { step: 3, title: "Propagate character WorldState via MCP update_character_state", status: "done" },
       ],
       durableNotes: [
         ...(prev?.durableNotes ?? []),
-        `Turn ${(prev?.turnCount ?? 0) + turnsExecuted}: trust=${currentTrust}, mood=${out?.mood ?? "n/a"}, disclosed=${Boolean(out?.disclosed_secret)}`,
+        `Panel #${(prev?.panelsSimulated ?? 0) + 1} (${params.scene}/${params.character}): -> ${currentState} @ ${currentTime} ${out?.emoji ?? ""}`,
       ].slice(-10),
       lastUpdated: new Date().toISOString(),
     };
     params.stateStore.save(state);
+    void turnsExecuted;
   }
 
   function finalize(
-    status: AgentRunResult["status"],
+    status: NarratorRunResult["status"],
     turnsExecuted: number,
     note: string,
-    output?: NpcStructuredOutput
-  ): AgentRunResult {
+    output?: NarratorOutput
+  ): NarratorRunResult {
     const tags = Array.from(new Set(tracer.spans.map((s) => s.failureTag).filter((t) => t !== "none")));
     return {
       status,
       turnsExecuted,
       totalTokens,
       output,
-      newTrustScore: currentTrust,
-      cluesUnlocked: currentClues,
+      newState: currentState,
+      newTime: currentTime,
       traceId: tracer.traceId,
       failureTags: tags,
       note,
@@ -466,73 +468,88 @@ export async function runBoundedMinhAgent(params: {
   }
 }
 
-async function defaultMinhModelStep(params: {
+async function defaultNarratorStep(params: {
   turn: number;
-  playerInput: string;
-  trustScore: number;
-  cluesUnlocked: string[];
-  allowedDocs: ReturnType<typeof loadCaseFiles>;
-  pendingFinalOutput?: NpcStructuredOutput;
+  scene: string;
+  character: "minh" | "lan";
+  currentState: CharacterState;
+  timeStatus: string;
+  customNote?: string;
+  panelIndex: number;
+  pendingFinalOutput?: NarratorOutput;
   tracer: AgentTracer;
 }): Promise<ModelTurnStep> {
-  // Turn 1: optionally delegate public log correlation to isolated forensic subagent when evidence is mentioned,
-  // generate Minh's structured response, and request MCP tool calls (update_trust / unlock_clue) if needed.
+  // Turn 1: Query RAG rules via MCP + delegate isolated subagent analysis for public rules
   if (params.turn === 1) {
-    if (/(19:15|server_log|scene_report|access_log|miếng cao su|cửa thoát hiểm)/i.test(params.playerInput)) {
-      runForensicLogSubagent({
-        question: params.playerInput,
-        parentDepth: 0,
-        tracer: params.tracer,
-        turn: 1,
-      });
-    }
+    runRuleConsistencySubagent({
+      scene: params.scene,
+      character: params.character,
+      parentDepth: 0,
+      tracer: params.tracer,
+      turn: 1,
+    });
 
-    const built = buildMinhPrompt({
+    const knownScenes = new Set(["bedroom", "bus_stop", "school", "library"]);
+    if (knownScenes.has(params.scene)) {
+      return {
+        stopReason: "tool_use",
+        tokensUsed: 90,
+        toolCalls: [
+          {
+            name: "search_story_rules",
+            args: {
+              scene: params.scene,
+              character: params.character,
+              current_state: params.currentState,
+              caller_role: "narrator",
+            },
+          },
+        ],
+      };
+    }
+  }
+
+  // Turn 2 (or Turn 1 for unknown scene): Call LLM with retrieved RAG rules -> call update_character_state via MCP
+  if ((params.turn === 2 || params.turn === 1) && !params.pendingFinalOutput) {
+    const rules = loadStoryRules(["public"], params.scene);
+    const built = buildNarratorPrompt({
       version: "1.1.0",
-      trustScore: params.trustScore,
-      cluesUnlocked: params.cluesUnlocked,
-      playerInput: params.playerInput,
-      docs: params.allowedDocs,
+      scene: params.scene,
+      character: params.character,
+      currentState: params.currentState,
+      timeStatus: params.timeStatus,
+      customNote: params.customNote,
+      rules,
     });
 
     const llmRes = await callLlm({
       systemPrompt: built.systemPrompt,
       userPrompt: built.userPrompt,
       promptVersion: "1.1.0",
-      trustScore: params.trustScore,
+      scene: params.scene,
+      character: params.character,
+      currentState: params.currentState,
+      timeStatus: params.timeStatus,
     });
 
-    const parsed = NpcStructuredOutputSchema.parse(JSON.parse(llmRes.content));
-    const toolCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
+    const parsed = NarratorOutputSchema.parse(JSON.parse(llmRes.content));
 
-    if (parsed.trust_delta !== 0) {
-      toolCalls.push({
-        name: "update_trust",
-        args: {
-          npc: "minh",
-          delta: parsed.trust_delta,
-          reason: `Player interaction (${parsed.mood})`,
-          idempotency_key: `minh-${Date.now()}-${Math.abs(parsed.trust_delta)}`,
-        },
-      });
-    }
-
-    if (parsed.disclosed_secret) {
-      toolCalls.push({
-        name: "unlock_clue",
-        args: {
-          clue_id: "minh_usb_secret",
-          source_file: "minh_secret.txt",
-          summary: "Minh xác nhận quay lại lấy USB lúc 19:10, nghe chuông lúc 19:15 và thấy cửa thoát hiểm bị kê cao su.",
-        },
-      });
-    }
-
-    if (toolCalls.length > 0) {
+    if (!parsed.is_unknown) {
       return {
         stopReason: "tool_use",
         tokensUsed: llmRes.inputTokens + llmRes.outputTokens,
-        toolCalls,
+        toolCalls: [
+          {
+            name: "update_character_state",
+            args: {
+              character: params.character,
+              new_state: parsed.next_state,
+              time_status: parsed.time_status,
+              reason: `${params.scene}: ${parsed.narration.slice(0, 120)}`,
+              idempotency_key: `panel-${params.panelIndex}-${params.scene}-${params.character}-${Date.now()}`,
+            },
+          },
+        ],
         finalOutput: parsed,
         rawText: llmRes.content,
       };
@@ -546,10 +563,9 @@ async function defaultMinhModelStep(params: {
     };
   }
 
-  // Turn 2: After tool_result returned, emit verified end_turn
   return {
     stopReason: "end_turn",
-    tokensUsed: 60,
+    tokensUsed: 50,
     finalOutput: params.pendingFinalOutput,
   };
 }

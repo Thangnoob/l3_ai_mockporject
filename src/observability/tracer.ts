@@ -22,7 +22,7 @@ export interface TraceSpan {
   spanId: string;
   timestamp: string;
   turn: number;
-  kind: "model_call" | "tool_call" | "hook" | "subagent" | "compaction" | "exit";
+  kind: "model_call" | "tool_call" | "hook" | "subagent" | "compaction" | "judge" | "exit";
   promptVersion: string;
   modelId: string;
   toolName?: string;
@@ -60,16 +60,6 @@ export class AgentTracer {
     };
     this.spans.push(full);
     return full;
-  }
-
-  getFailureCounts(): Record<string, number> {
-    const counts: Record<string, number> = {};
-    for (const s of this.spans) {
-      if (s.failureTag !== "none") {
-        counts[s.failureTag] = (counts[s.failureTag] ?? 0) + 1;
-      }
-    }
-    return counts;
   }
 
   appendToJsonl(filePath: string): void {

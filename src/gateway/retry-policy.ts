@@ -12,25 +12,22 @@ export interface ClassifiedError {
   action: string;
 }
 
-/**
- * Evaluation Gateway Standard (x1-gateway-standard):
- * Classify errors BEFORE any retry. Single retry owner per call path.
- */
 export function classifyError(err: {
   status?: number;
   code?: string;
   isSecurityOrRefusal?: boolean;
   isIdempotent?: boolean;
 }): ClassifiedError {
-  if (err.isSecurityOrRefusal || err.status === 400 || err.status === 401 || err.status === 403 || err.code === "POLICY_DENY" || err.code === "REFUSAL") {
-    return {
-      errorClass: "permanent_security",
-      retryable: false,
-      maxRetries: 0,
-      action: "stop_log_escalate_human",
-    };
+  if (
+    err.isSecurityOrRefusal ||
+    err.status === 400 ||
+    err.status === 401 ||
+    err.status === 403 ||
+    err.code === "POLICY_DENY" ||
+    err.code === "REFUSAL"
+  ) {
+    return { errorClass: "permanent_security", retryable: false, maxRetries: 0, action: "stop_log_escalate_human" };
   }
-
   if (err.status === 429 || err.status === 529 || (err.status && err.status >= 500) || err.code === "TIMEOUT") {
     return {
       errorClass: "transient_platform",
@@ -39,7 +36,6 @@ export function classifyError(err: {
       action: "exponential_backoff_jitter_honour_retry_after",
     };
   }
-
   if (err.code === "SCHEMA_MISMATCH" || err.code === "BAD_JSON") {
     return {
       errorClass: "invalid_model_output",
@@ -48,7 +44,6 @@ export function classifyError(err: {
       action: "reprompt_with_exact_validation_error",
     };
   }
-
   if (err.code === "NOT_FOUND" || err.code === "CONFLICT") {
     return {
       errorClass: "tool_business_error",
@@ -57,7 +52,6 @@ export function classifyError(err: {
       action: "return_is_error_let_agent_replan",
     };
   }
-
   if (err.isIdempotent === false) {
     return {
       errorClass: "non_idempotent_side_effect",
@@ -66,13 +60,7 @@ export function classifyError(err: {
       action: "require_idempotency_key_or_escalate",
     };
   }
-
-  return {
-    errorClass: "permanent_security",
-    retryable: false,
-    maxRetries: 0,
-    action: "stop_log_escalate_human",
-  };
+  return { errorClass: "permanent_security", retryable: false, maxRetries: 0, action: "stop_log_escalate_human" };
 }
 
 export async function withTransientRetry<T>(

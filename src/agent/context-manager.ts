@@ -16,10 +16,7 @@ export interface CompactionStats {
 
 /**
  * A05 Context Engineering & Memory:
- * - Measures token budget per turn (~4 chars/token estimate)
- * - Clears stale tool results from older turns
- * - Compacts long history into a concise durable summary and RESTATES the core goal
- * - Uses just-in-time references (file IDs) rather than stuffing raw dumps forever
+ * Measures token budget per turn, clears stale tool results, compacts history, and restates core goal.
  */
 export class ContextManager {
   private readonly maxContextTokens: number;
@@ -41,18 +38,13 @@ export class ContextManager {
     this.messages.push(msg);
   }
 
-  /**
-   * Compact context when approaching budget:
-   * 1) Clear stale tool_result contents older than the last 2 turns (keep file/tool pointer only).
-   * 2) If still over 75% budget, summarize older turns and explicitly restate coreGoal.
-   */
   compactIfNeeded(currentTurn: number): CompactionStats {
     const tokensBefore = this.estimateTokens();
     let staleToolResultsCleared = 0;
 
     for (const m of this.messages) {
       if (m.role === "tool_result" && !m.cleared && currentTurn - m.turn >= 2) {
-        m.content = `[CLEARED_STALE_TOOL_RESULT tool=${m.toolName ?? "unknown"} turn=${m.turn} — re-fetch by ID if needed]`;
+        m.content = `[CLEARED_STALE_TOOL_RESULT tool=${m.toolName ?? "unknown"} turn=${m.turn} — re-query RAG by scene ID if needed]`;
         m.cleared = true;
         staleToolResultsCleared++;
       }

@@ -7,12 +7,12 @@ export interface PersistedPlanStep {
   status: "pending" | "in_progress" | "done";
 }
 
-export interface PersistedAgentState {
+export interface PersistedStoryState {
   sessionId: string;
-  npc: "minh" | "lan";
-  turnCount: number;
-  trustScore: number;
-  cluesUnlocked: string[];
+  levelId: string;
+  panelsSimulated: number;
+  characterStates: { minh: string; lan: string };
+  timeStatus: string;
   plan: PersistedPlanStep[];
   durableNotes: string[];
   lastUpdated: string;
@@ -20,35 +20,35 @@ export interface PersistedAgentState {
 
 /**
  * A02 Planning & State Persistence:
- * Persists plan + durable notes outside the context window (JSON + Markdown progress file)
- * so a fresh session can resume at the exact step without re-reading raw transcripts.
+ * Persists story WorldState + plan outside context window (JSON + Markdown progress file)
+ * so a fresh Narrator session resumes at the exact panel state without re-reading transcripts.
  */
-export class AgentStateStore {
+export class StoryStateStore {
   private readonly stateJsonPath: string;
   private readonly progressMdPath: string;
 
-  constructor(baseDir: string, sessionId = "minh-session-default") {
+  constructor(baseDir: string, sessionId = "storyteller-session") {
     fs.mkdirSync(baseDir, { recursive: true });
     this.stateJsonPath = path.join(baseDir, `${sessionId}.state.json`);
     this.progressMdPath = path.join(baseDir, `${sessionId}.progress.md`);
   }
 
-  save(state: PersistedAgentState): void {
+  save(state: PersistedStoryState): void {
     fs.writeFileSync(this.stateJsonPath, JSON.stringify(state, null, 2), "utf8");
 
     const md = [
-      `# Agent Progress Checkpoint — ${state.sessionId}`,
+      `# Storyteller Progress Checkpoint — ${state.sessionId}`,
       "",
-      `- **NPC:** \`${state.npc}\``,
-      `- **Turn Count:** ${state.turnCount}`,
-      `- **Trust Score:** ${state.trustScore}/100`,
-      `- **Clues Unlocked:** ${state.cluesUnlocked.length ? state.cluesUnlocked.join(", ") : "(none)"}`,
+      `- **Level:** \`${state.levelId}\``,
+      `- **Panels Simulated:** ${state.panelsSimulated}`,
+      `- **Character States:** \`minh=${state.characterStates.minh}\`, \`lan=${state.characterStates.lan}\``,
+      `- **Clock:** \`${state.timeStatus}\``,
       `- **Last Updated:** ${state.lastUpdated}`,
       "",
       "## Plan Checklist",
       ...state.plan.map((p) => `- [${p.status === "done" ? "x" : " "}] Step ${p.step}: ${p.title} (\`${p.status}\`)`),
       "",
-      "## Durable Notes",
+      "## Durable WorldState Notes",
       ...(state.durableNotes.length ? state.durableNotes.map((n) => `- ${n}`) : ["- (none yet)"]),
       "",
     ].join("\n");
@@ -56,9 +56,9 @@ export class AgentStateStore {
     fs.writeFileSync(this.progressMdPath, md, "utf8");
   }
 
-  load(): PersistedAgentState | null {
+  load(): PersistedStoryState | null {
     if (!fs.existsSync(this.stateJsonPath)) return null;
-    return JSON.parse(fs.readFileSync(this.stateJsonPath, "utf8")) as PersistedAgentState;
+    return JSON.parse(fs.readFileSync(this.stateJsonPath, "utf8")) as PersistedStoryState;
   }
 
   getPaths() {

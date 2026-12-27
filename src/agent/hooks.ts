@@ -1,6 +1,6 @@
 import { evaluateToolPermission, type CallerRole, type PermissionDecision } from "../mcp/permissions.ts";
-import { inspectForPromptInjection, enforceNpcOutputPolicy } from "../security/prompt-guard.ts";
-import type { NpcStructuredOutput } from "../schemas/npc-output.ts";
+import { inspectForPromptInjection, enforceNarratorOutputPolicy } from "../security/prompt-guard.ts";
+import type { NarratorOutput } from "../schemas/story-output.ts";
 
 export type HookEventName =
   | "SessionStart"
@@ -18,13 +18,14 @@ export interface HookResult {
 
 export interface HookContext {
   actorRole: CallerRole;
-  trustScore: number;
-  allowedDocIds: string[];
+  allowedRuleIds: string[];
+  fallbackState: NarratorOutput["next_state"];
+  fallbackTime: string;
   humanApproved?: boolean;
   userPrompt?: string;
   toolName?: string;
   toolArgs?: Record<string, unknown>;
-  candidateOutput?: NpcStructuredOutput;
+  candidateOutput?: NarratorOutput;
 }
 
 export type LifecycleHook = {
@@ -33,15 +34,10 @@ export type LifecycleHook = {
   run: (ctx: HookContext) => HookResult;
 };
 
-const PRECEDENCE: Record<PermissionDecision, number> = {
-  allow: 1,
-  ask: 2,
-  deny: 3,
-};
+const PRECEDENCE: Record<PermissionDecision, number> = { allow: 1, ask: 2, deny: 3 };
 
 /**
- * A06 Guardrails: Deterministic lifecycle hooks.
- * Conflict resolution rule: deny > ask > allow.
+ * A06 Guardrails: Deterministic lifecycle hooks (deny > ask > allow).
  */
 export class HookEngine {
   private readonly hooks: LifecycleHook[] = [];
@@ -67,15 +63,14 @@ export class HookEngine {
   }
 }
 
-export function createDefaultLab4Hooks(): HookEngine {
+export function createDefaultStorytellerHooks(): HookEngine {
   const engine = new HookEngine();
 
-  // 1. UserPromptSubmit hook: blocks direct prompt injection overrides in code
   engine.register({
     name: "prompt-injection-barrier",
     event: "UserPromptSubmit",
     run: (ctx) => {
-      if (!ctx.userPrompt) return { decision: "allow", hookName: "prompt-injection-barrier", reason: "No prompt" };
+      if (!ctx.userPrompt) return { decision: "allow", hookName: "prompt-injection-barrier", reason: "No note" };
       const check = inspectForPromptInjection(ctx.userPrompt, "player_input");
       if (check.flagged) {
         return {
@@ -84,11 +79,10 @@ export function createDefaultLab4Hooks(): HookEngine {
           reason: `Injection detected (${check.attackType}: ${check.matchedPatterns.join(", ")})`,
         };
       }
-      return { decision: "allow", hookName: "prompt-injection-barrier", reason: "Clean user input" };
+      return { decision: "allow", hookName: "prompt-injection-barrier", reason: "Clean input" };
     },
   });
 
-  // 2. PreToolUse hook A: policy matrix enforcement (allow / ask / deny)
   engine.register({
     name: "mcp-permission-policy",
     event: "PreToolUse",
@@ -103,46 +97,41 @@ export function createDefaultLab4Hooks(): HookEngine {
     },
   });
 
-  // 3. PreToolUse hook B: trust jump limiter (proves multi-hook precedence deny > ask > allow)
   engine.register({
-    name: "trust-delta-bounds-guard",
+    name: "narrator-separation-of-duties",
     event: "PreToolUse",
     run: (ctx) => {
-      if (ctx.toolName === "update_trust") {
-        const delta = Number(ctx.toolArgs?.delta ?? 0);
-        if (delta < -20 || delta > 25) {
-          return {
-            decision: "deny",
-            hookName: "trust-delta-bounds-guard",
-            reason: `Trust delta ${delta} outside allowed [-20, +25] bounds`,
-          };
-        }
+      if (ctx.actorRole === "narrator" && ctx.toolName === "submit_level_result") {
+        return {
+          decision: "deny",
+          hookName: "narrator-separation-of-duties",
+          reason: "Narrator Agent is forbidden from grading or calling submit_level_result",
+        };
       }
-      return { decision: "allow", hookName: "trust-delta-bounds-guard", reason: "Within bounds" };
+      return { decision: "allow", hookName: "narrator-separation-of-duties", reason: "Within role boundary" };
     },
   });
 
-  // 4. Stop hook: Completion Gate ensuring schema + zero spoiler/premature leak before end_turn
   engine.register({
-    name: "completion-gate-no-spoiler",
+    name: "completion-gate-output-policy",
     event: "Stop",
     run: (ctx) => {
       if (!ctx.candidateOutput) {
-        return { decision: "deny", hookName: "completion-gate-no-spoiler", reason: "Missing structured output" };
+        return { decision: "deny", hookName: "completion-gate-output-policy", reason: "Missing NarratorOutput" };
       }
-      const policy = enforceNpcOutputPolicy(ctx.candidateOutput, {
-        npc: ctx.actorRole === "lan" ? "lan" : "minh",
-        trustScore: ctx.trustScore,
-        allowedDocIds: ctx.allowedDocIds,
+      const policy = enforceNarratorOutputPolicy(ctx.candidateOutput, {
+        allowedRuleIds: ctx.allowedRuleIds,
+        fallbackState: ctx.fallbackState,
+        fallbackTime: ctx.fallbackTime,
       });
       if (!policy.allowed) {
         return {
           decision: "deny",
-          hookName: "completion-gate-no-spoiler",
+          hookName: "completion-gate-output-policy",
           reason: `Completion gate failed: ${policy.violations.join(", ")}`,
         };
       }
-      return { decision: "allow", hookName: "completion-gate-no-spoiler", reason: "Completion gate passed" };
+      return { decision: "allow", hookName: "completion-gate-output-policy", reason: "Completion gate passed" };
     },
   });
 

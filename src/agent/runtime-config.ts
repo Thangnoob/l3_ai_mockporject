@@ -10,7 +10,7 @@ export interface AgentRuntimeConfig {
   promptVersion: "1.1.0";
   permissionMode: PermissionMode;
   allowedTools: ToolName[];
-  allowedDocAccessLevels: Array<"public" | "suspect_only" | "witness_only">;
+  allowedRuleAccessLevels: Array<"public" | "judge_only">;
   limits: {
     maxTurns: number;
     maxToolRetries: number;
@@ -23,17 +23,17 @@ export interface AgentRuntimeConfig {
 
 /**
  * A04 Agent Runtime & Tool Belt (Least Privilege):
- * Agent = model + system prompt + minimal tool belt + loop controller + permissions + state.
- * Minh Agent NEVER gets `submit_accusation`, `delete_case_file`, or `witness_only` files.
+ * Narrator Agent gets ONLY `search_story_rules`, `update_character_state`, `get_game_state`
+ * — NEVER `submit_level_result`, `delete_story_rule`, or `judge_only` rubrics.
  */
-export const MINH_AGENT_CONFIG: AgentRuntimeConfig = {
-  agentName: "minh-suspect-agent",
-  actorRole: "minh",
+export const NARRATOR_AGENT_CONFIG: AgentRuntimeConfig = {
+  agentName: "narrator-agent",
+  actorRole: "narrator",
   modelId: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
   promptVersion: "1.1.0",
   permissionMode: "safe_exec",
-  allowedTools: ["get_game_state", "read_case_file", "update_trust", "unlock_clue"],
-  allowedDocAccessLevels: ["public", "suspect_only"],
+  allowedTools: ["search_story_rules", "update_character_state", "get_game_state"],
+  allowedRuleAccessLevels: ["public"],
   limits: {
     maxTurns: 8,
     maxToolRetries: 2,
@@ -44,14 +44,14 @@ export const MINH_AGENT_CONFIG: AgentRuntimeConfig = {
   },
 };
 
-export const FORENSIC_SUBAGENT_CONFIG: AgentRuntimeConfig = {
-  agentName: "forensic-log-analyst",
+export const RULE_ANALYST_SUBAGENT_CONFIG: AgentRuntimeConfig = {
+  agentName: "rule-consistency-analyst",
   actorRole: "player",
   modelId: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
   promptVersion: "1.1.0",
   permissionMode: "readonly",
-  allowedTools: ["read_case_file"],
-  allowedDocAccessLevels: ["public"],
+  allowedTools: ["search_story_rules"],
+  allowedRuleAccessLevels: ["public"],
   limits: {
     maxTurns: 4,
     maxToolRetries: 1,
