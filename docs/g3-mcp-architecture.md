@@ -3,7 +3,7 @@
 ## 1. Host / Client / Server Roles
 - **MCP Host (`src/orchestrator/story-orchestrator.ts` & `src/web/server.ts`):** Owns the Storyteller simulation session, agent loops, permission policy (`allow / ask / deny`), and HITL confirmation gates.
 - **MCP Client (`src/mcp/client.ts`):** Manages a 1:1 JSON-RPC 2.0 session per role (`player`, `narrator`, `judge`) via `@modelcontextprotocol/sdk`, negotiates capabilities at startup, validates Zod schemas, and scrubs credentials from traces.
-- **MCP Server (`src/mcp/server.ts`):** Exposes Storyteller RAG lookups and WorldState mutations over `StdioServerTransport` while enforcing server-side authorization independently of the host.
+- **MCP Server (`src/mcp/server.ts`):** Exposes file-based Storyteller rule lookups and WorldState mutations over `StdioServerTransport` while enforcing server-side authorization independently of the host.
 
 ## 2. Transports
 | Transport | Used Here? | When to Use |

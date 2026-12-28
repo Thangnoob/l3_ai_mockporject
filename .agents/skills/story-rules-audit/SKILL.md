@@ -1,6 +1,6 @@
 ---
 name: story-rules-audit
-description: Audits and validates AI Storyteller rule files (bedroom_rules.txt, bus_stop_rules.txt, school_rules.txt, library_rules.txt) for metadata integrity, state-transition consistency, and access_level boundaries. Use when asked to audit, verify, validate, cross-check, or inspect story rule files, RAG rules, or state transition tables. Do not use for writing comic dialogue, reviewing story pacing, or judging player level solutions directly.
+description: Audits and validates AI Storyteller rule files (bedroom_rules.txt, bus_stop_rules.txt, school_rules.txt, library_rules.txt) for metadata integrity, state-transition consistency, and access_level boundaries. Use when asked to audit, verify, validate, cross-check, or inspect story rule files, scene rules, or state transition tables. Do not use for writing comic dialogue, reviewing story pacing, or judging player level solutions directly.
 license: MIT
 compatibility: node>=22
 metadata:
@@ -13,7 +13,7 @@ allowed-tools: read_file run_script
 ---
 # Story Rules Audit Workflow
 
-Use this procedure to verify story rule files in `data/story_rules/` before indexing them into RAG or running the Storyteller Orchestrator.
+Use this procedure to verify story rule files in `data/story_rules/` before loading them into `<story_rules_context>` or MCP `search_story_rules`.
 
 ## Workflow Checklist (copy and tick off)
 - [ ] **Step 1 — Locate rule files:** Inspect `data/story_rules/` for `.txt` files. If any required public rule file (`bedroom_rules.txt`, `bus_stop_rules.txt`, `school_rules.txt`, `library_rules.txt`) is missing, **STOP and ask the user** — never invent missing rules or state transitions.

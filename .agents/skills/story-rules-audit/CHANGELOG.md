@@ -13,7 +13,7 @@
 - Bổ sung bảng phân quyền giải thích lý do từng quyền trong `references/permissions-and-freedom.md`.
 
 ### Evaluation Results Attached to Release
-- **Trigger Eval (24 prompts — `evidence/g2-skill/s04-trigger-results.md`):** Precision tăng từ `54.5%` (`v1.0.0`, FP=10) lên **`100.0%`** (`v1.1.0`, FP=0); Recall giữ **`100.0%`** (FN=0).
+- **Trigger Eval (24 prompts — `evidence/g2-skill/s04-trigger-results.md`):** Precision tăng từ `57.1%` (`v1.0.0`, FP=9) lên **`100.0%`** (`v1.1.0`, FP=0); Recall giữ **`100.0%`** (FN=0).
 - **Outcome & Safety Eval (6 cases — `evidence/g2-skill/s03-before-after-report.md`):** Tăng từ `16.7%` (baseline không skill) lên **`100.0%`** (với skill `v1.1.0`), chặn path traversal và ẩn hoàn toàn `judge_rubric_secret.txt`.
 - **Feedback Loop Eval (`evidence/g2-skill/s06-feedback-loop-log.md`):** Tự sửa lỗi header hỏng ở Round 2 và dừng an toàn khi chạm trần `MAX 3 ROUNDS`.
 

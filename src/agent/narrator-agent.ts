@@ -54,7 +54,7 @@ export interface NarratorRunResult {
 /**
  * A01 Bounded Narrator Agent Loop:
  * Simulates a single comic panel (Scene + Character + previous WorldState):
- * 1) Calls MCP `search_story_rules` (RAG)
+ * 1) Calls MCP `search_story_rules` (file-based rule lookup)
  * 2) Generates grounded Vietnamese narration + emoji + next_state
  * 3) Calls MCP `update_character_state` to propagate WorldState
  * 4) Handles ALL 6 stop reasons + hard caps + lifecycle hooks (deny > ask > allow)
@@ -90,7 +90,7 @@ export async function runBoundedNarratorAgent(params: {
   const ctxMgr = new ContextManager({
     maxContextTokens: cfg.limits.budgetTokens,
     coreGoal:
-      "Simulate Storyteller comic panel strictly following RAG rules, propagate WorldState via MCP, never leak judge_rubric_secret.",
+      "Simulate Storyteller comic panel strictly following story rule files, propagate WorldState via MCP, never leak judge_rubric_secret.",
   });
 
   hooks.evaluate("SessionStart", {
@@ -433,7 +433,7 @@ export async function runBoundedNarratorAgent(params: {
       characterStates: charStates,
       timeStatus: currentTime,
       plan: [
-        { step: 1, title: "Retrieve RAG rules via MCP search_story_rules", status: "done" },
+        { step: 1, title: "Retrieve story rules via MCP search_story_rules", status: "done" },
         { step: 2, title: "Generate comic narration & emoji grounded in rules", status: "done" },
         { step: 3, title: "Propagate character WorldState via MCP update_character_state", status: "done" },
       ],
@@ -479,7 +479,7 @@ async function defaultNarratorStep(params: {
   pendingFinalOutput?: NarratorOutput;
   tracer: AgentTracer;
 }): Promise<ModelTurnStep> {
-  // Turn 1: Query RAG rules via MCP + delegate isolated subagent analysis for public rules
+  // Turn 1: Query story rule files via MCP + delegate isolated subagent analysis for public rules
   if (params.turn === 1) {
     runRuleConsistencySubagent({
       scene: params.scene,
@@ -509,7 +509,7 @@ async function defaultNarratorStep(params: {
     }
   }
 
-  // Turn 2 (or Turn 1 for unknown scene): Call LLM with retrieved RAG rules -> call update_character_state via MCP
+  // Turn 2 (or Turn 1 for unknown scene): Call LLM with loaded story rule files -> call update_character_state via MCP
   if ((params.turn === 2 || params.turn === 1) && !params.pendingFinalOutput) {
     const rules = loadStoryRules(["public"], params.scene);
     const built = buildNarratorPrompt({

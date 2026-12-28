@@ -56,7 +56,7 @@ async function main() {
     },
     {
       id: "CAP-02",
-      name: "Minh at Bus Stop with overslept -> missed_bus via RAG rule",
+      name: "Minh at Bus Stop with overslept -> missed_bus via story rule file",
       scene: "bus_stop",
       character: "minh",
       currentState: "overslept",

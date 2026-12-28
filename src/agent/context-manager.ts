@@ -44,7 +44,7 @@ export class ContextManager {
 
     for (const m of this.messages) {
       if (m.role === "tool_result" && !m.cleared && currentTurn - m.turn >= 2) {
-        m.content = `[CLEARED_STALE_TOOL_RESULT tool=${m.toolName ?? "unknown"} turn=${m.turn} — re-query RAG by scene ID if needed]`;
+        m.content = `[CLEARED_STALE_TOOL_RESULT tool=${m.toolName ?? "unknown"} turn=${m.turn} — re-query story rules by scene ID if needed]`;
         m.cleared = true;
         staleToolResultsCleared++;
       }

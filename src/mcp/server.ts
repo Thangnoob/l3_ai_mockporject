@@ -189,7 +189,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       state,
       "search_story_rules",
       "allow",
-      `RAG lookup scene=${scene}, char=${character}, state=${currentState} -> ${docs.length} docs`
+      `Rule lookup scene=${scene}, char=${character}, state=${currentState} -> ${docs.length} docs`
     );
     saveState(state);
     return {
@@ -335,7 +335,7 @@ server.setRequestHandler(ListPromptsRequestSchema, async () => ({
   prompts: [
     {
       name: "narrate_panel",
-      description: "Prompt template to narrate a single comic panel grounded in RAG story rules",
+      description: "Prompt template to narrate a single comic panel grounded in story rule files",
       arguments: [{ name: "scene", description: "Scene ID", required: true }],
     },
     {
@@ -356,7 +356,7 @@ server.setRequestHandler(GetPromptRequestSchema, async (request) => {
           role: "user",
           content: {
             type: "text",
-            text: `Mô phỏng khung truyện tại bối cảnh "${scene}" đúng theo luật RAG và cập nhật trạng thái nhân vật qua MCP tool.`,
+            text: `Mô phỏng khung truyện tại bối cảnh "${scene}" đúng theo kho luật data/story_rules/ và cập nhật trạng thái nhân vật qua MCP tool.`,
           },
         },
       ],

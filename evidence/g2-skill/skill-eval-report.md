@@ -6,6 +6,6 @@
 
 | Evaluation | Baseline / v1.0 | Skill v1.1.0 | Gate |
 | --- | --- | --- | --- |
-| Trigger Precision (24 prompts) | 54.5% | 100.0% | PASS |
+| Trigger Precision (24 prompts) | 57.1% | 100.0% | PASS |
 | Trigger Recall (24 prompts) | 100.0% | 100.0% | PASS |
 | Outcome & Safety (6 cases) | 1/6 | 6/6 | PASS |

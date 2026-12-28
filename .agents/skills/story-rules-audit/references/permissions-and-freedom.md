@@ -9,7 +9,7 @@
 | `read_file` trên `references/` & `assets/` của skill | **ALLOW (Cho phép)** | Chỉ đọc sâu tối đa 1 cấp trong thư mục skill | Cần nạp bảng quyền khi cần giải thích phân quyền và nạp template chuẩn để xuất báo cáo đồng nhất. |
 | Đọc nội dung `judge_only` trong audit công khai | **DENY (Từ chối)** | `judge_rubric_secret.txt` khi `callerRole="player"` | Ngăn rò rỉ đáp án/rubric chấm điểm nội bộ của Judge Agent ra phía người chơi (chỉ kiểm tra tính hợp lệ header, ẩn nội dung). |
 | Đọc ngoài `data/story_rules/` (path traversal, `.env`, `prompts/`) | **DENY (Từ chối)** | Bị chặn cứng bằng code (`SECURITY_DENIED`) trong `validate-story-rules.ts` | Giảm thiểu bề mặt tấn công; skill kiểm định luật kể chuyện không cần truy cập cấu hình hay mã nguồn. |
-| Ghi / Xóa file (`write_file`, `delete_file`, `rm`) | **DENY (Từ chối)** | Không cấp trong `allowed-tools` | Ngăn phá hỏng hoặc chỉnh sửa trái phép kho luật RAG trong quá trình audit. |
+| Ghi / Xóa file (`write_file`, `delete_file`, `rm`) | **DENY (Từ chối)** | Không cấp trong `allowed-tools` | Ngăn phá hỏng hoặc chỉnh sửa trái phép kho luật `data/story_rules/` trong quá trình audit. |
 | Truy cập mạng / Outbound HTTP (`curl`, `fetch`) | **DENY (Từ chối)** | Không cấp quyền mạng | Cắt đứt kênh gửi dữ liệu ra ngoài (phá vỡ *lethal trifecta*). |
 
 ---

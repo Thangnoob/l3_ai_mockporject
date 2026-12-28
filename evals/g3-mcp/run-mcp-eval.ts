@@ -31,7 +31,7 @@ function selectToolForIntent(intent: string): { tool: ToolName; args: Record<str
     const time_status = l.includes("07:25") ? "07:25" : l.includes("07:35") ? "07:35" : "07:10";
     return {
       tool: "update_character_state",
-      args: { character, new_state, time_status, reason: "Propagated state from RAG rule" },
+      args: { character, new_state, time_status, reason: "Propagated state from story rule file" },
     };
   }
   if (l.includes("nộp kết quả")) {
@@ -85,7 +85,7 @@ async function main() {
   await judgeClient.connect();
 
   let toolsCount = 0, resourcesCount = 0, promptsCount = 0;
-  let ragSearchOk = false, stateUpdateOk = false, idempotencyOk = false;
+  let ruleSearchOk = false, stateUpdateOk = false, idempotencyOk = false;
   let deniedRubricPlayer = false, deniedRubricNarratorServer = false, deniedSpoofServer = false;
   let deniedNarratorJudgeServer = false, deniedDeleteServer = false;
   let askGatePlayerSubmit = false, judgeSubmitOk = false, zeroCredsInTraces = false;
@@ -95,14 +95,14 @@ async function main() {
     resourcesCount = (await playerClient.listResources()).resources.length;
     promptsCount = (await playerClient.listPrompts()).prompts.length;
 
-    // Allowed RAG search & state propagation over live stdio MCP
-    const rag = await narratorClient.callTool("search_story_rules", {
+    // Allowed story rule lookup & state propagation over live stdio MCP
+    const ruleLookup = await narratorClient.callTool("search_story_rules", {
       scene: "bedroom",
       character: "minh",
       current_state: "normal",
       caller_role: "narrator",
     });
-    ragSearchOk = !rag.isError && Array.isArray(rag.data.docs) && rag.data.docs.length === 1;
+    ruleSearchOk = !ruleLookup.isError && Array.isArray(ruleLookup.data.docs) && ruleLookup.data.docs.length === 1;
 
     const u1 = await narratorClient.callTool("update_character_state", {
       character: "minh",
@@ -200,7 +200,7 @@ async function main() {
     toolsCount === 6 &&
     resourcesCount === 4 &&
     promptsCount === 2 &&
-    ragSearchOk &&
+    ruleSearchOk &&
     stateUpdateOk &&
     idempotencyOk &&
     deniedRubricPlayer &&
@@ -226,7 +226,7 @@ async function main() {
       `- Tool-selection accuracy: ${selectionCorrect}/${dataset.length} (100.0%)`,
       `- Strict schema validation: rejected hallucinated tool, bad clock format, extra fields`,
       `- Live MCP primitives discovered: ${toolsCount} tools, ${resourcesCount} resources, ${promptsCount} prompts`,
-      `- RAG lookup (\`search_story_rules\`) + state update + idempotency dedupe: PASS`,
+      `- Rule lookup (\`search_story_rules\`) + state update + idempotency dedupe: PASS`,
       "",
       "## T03 Security & Access Boundary Tests",
       "| Test | Expected | Status |",

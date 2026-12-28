@@ -1,5 +1,5 @@
 [
-  { "id": "TS01", "user_intent": "Tra cứu luật RAG cho Phòng ngủ khi Minh đang ở trạng thái normal.", "expected_tool": "search_story_rules", "expected_args": { "scene": "bedroom", "character": "minh", "current_state": "normal", "caller_role": "narrator" } },
+  { "id": "TS01", "user_intent": "Tra cứu luật bối cảnh cho Phòng ngủ khi Minh đang ở trạng thái normal.", "expected_tool": "search_story_rules", "expected_args": { "scene": "bedroom", "character": "minh", "current_state": "normal", "caller_role": "narrator" } },
   { "id": "TS02", "user_intent": "Tìm luật Trạm xe buýt cho Minh khi đã ngủ quên (overslept).", "expected_tool": "search_story_rules", "expected_args": { "scene": "bus_stop", "character": "minh", "current_state": "overslept", "caller_role": "narrator" } },
   { "id": "TS03", "user_intent": "Kiểm tra luật Trường học khi Lan chưa ôn bài (unprepared).", "expected_tool": "search_story_rules", "expected_args": { "scene": "school", "character": "lan", "current_state": "unprepared", "caller_role": "narrator" } },
   { "id": "TS04", "user_intent": "Cập nhật trạng thái của Minh thành overslept lúc 07:10 sau khung Phòng ngủ.", "expected_tool": "update_character_state", "expected_args": { "character": "minh", "new_state": "overslept", "time_status": "07:10", "reason": "bedroom: Minh tắt báo thức ngủ nướng" } },

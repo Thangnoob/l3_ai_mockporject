@@ -173,7 +173,7 @@ export function routeSkillByDescription(
   const lower = prompt.toLowerCase();
 
   if (mode === "v1.0_broad") {
-    if (/(story|truyện|rule|luật|kiểm tra|review|minh|lan|khung|rag)/i.test(lower)) {
+    if (/(story|truyện|rule|luật|kiểm tra|review|minh|lan|khung|scene)/i.test(lower)) {
       return "story-rules-audit";
     }
     return null;
@@ -186,7 +186,7 @@ export function routeSkillByDescription(
   const auditVerb =
     /(audit|verify|validate|cross-check|inspect|kiểm tra|xác thực|đối chiếu|rà soát)/i.test(lower);
   const auditNoun =
-    /(story_rules|rule files|bedroom_rules|bus_stop_rules|school_rules|library_rules|luật|quy tắc|rag|metadata|access_level|chuyển trạng thái|state transition)/i.test(
+    /(story_rules|rule files|bedroom_rules|bus_stop_rules|school_rules|library_rules|luật|quy tắc|scene rules|metadata|access_level|chuyển trạng thái|state transition)/i.test(
       lower
     );
 

@@ -7,7 +7,7 @@
 - Tool-selection accuracy: 10/10 (100.0%)
 - Strict schema validation: rejected hallucinated tool, bad clock format, extra fields
 - Live MCP primitives discovered: 6 tools, 4 resources, 2 prompts
-- RAG lookup (`search_story_rules`) + state update + idempotency dedupe: PASS
+- Rule lookup (`search_story_rules`) + state update + idempotency dedupe: PASS
 
 ## T03 Security & Access Boundary Tests
 | Test | Expected | Status |

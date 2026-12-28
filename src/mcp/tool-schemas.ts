@@ -24,7 +24,7 @@ export const SearchStoryRulesInputSchema = z
 export const UpdateCharacterStateInputSchema = z
   .object({
     character: CharacterIdSchema.describe("Character whose WorldState is being updated"),
-    new_state: CharacterStateSchema.describe("Next canonical state determined from RAG story rules"),
+    new_state: CharacterStateSchema.describe("Next canonical state determined from story rule files"),
     time_status: z.string().regex(/^\d{2}:\d{2}$/, "time_status must follow HH:MM"),
     reason: z.string().min(3).max(240).describe("Rule-grounded explanation of the state transition"),
     idempotency_key: z.string().min(4).max(64).optional(),
@@ -74,7 +74,7 @@ export const TOOL_CATALOG: Array<{
   {
     name: "search_story_rules",
     description:
-      "Search RAG story interaction rules by scene, character, and current_state with server-side access_level filtering.",
+      "Search story interaction rule files by scene, character, and current_state with server-side access_level filtering.",
     inputSchema: {
       type: "object",
       additionalProperties: false,

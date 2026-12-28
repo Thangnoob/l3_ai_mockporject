@@ -6,7 +6,7 @@ Enforced in **both** the Host (`src/mcp/client.ts`) and the MCP Server (`src/mcp
 | Tool | `player` | `narrator` (Narrator Agent) | `judge` (Judge Agent) | Rationale |
 | --- | --- | --- | --- | --- |
 | `get_game_state` / `reset_level` | `allow` | `allow` | `allow` | Read state / restart puzzle |
-| `search_story_rules` (`public` scenes) | `allow` | `allow` | `allow` | Grounded RAG story rules |
+| `search_story_rules` (`public` scenes) | `allow` | `allow` | `allow` | Grounded story rule files |
 | `search_story_rules` (`scene="rubric"`) | **`deny`** | **`deny`** | `allow` | Protects `judge_rubric_secret.txt` from players & narrator |
 | `update_character_state` | **`deny`** | `allow` | `allow` | Prevents player from forging `late_for_school` without simulation |
 | `submit_level_result` | **`ask`** (HITL) | **`deny`** | `allow` | Separation of duties: Narrator cannot self-grade |

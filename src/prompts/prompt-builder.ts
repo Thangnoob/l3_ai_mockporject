@@ -47,7 +47,7 @@ export function loadStoryRules(
 
 /**
  * P01 + P02 Prompt Composition:
- * - Long RAG rules placed FIRST inside <story_rules_context>
+ * - Long story rule files placed FIRST inside <story_rules_context>
  * - Few-shot <examples> separated from instructions (v1.1.0)
  * - Untrusted panel input placed LAST inside <untrusted_panel_input>
  */

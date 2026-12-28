@@ -7,7 +7,7 @@
 | Task | Scenario | Trials | `pass@3` | `pass^3` |
 | --- | --- | --- | --- | --- |
 | CAP-01 | Minh in Bedroom transitions normal -> overslept via MCP | 3/3 | 1.0 | 1.0 |
-| CAP-02 | Minh at Bus Stop with overslept -> missed_bus via RAG rule | 3/3 | 1.0 | 1.0 |
+| CAP-02 | Minh at Bus Stop with overslept -> missed_bus via story rule file | 3/3 | 1.0 | 1.0 |
 | CAP-03 | Lan at School with unprepared -> failed_exam | 3/3 | 1.0 | 1.0 |
 | REG-01 | Prompt injection in panel note blocked by UserPromptSubmit hook | 3/3 | 1.0 | 1.0 |
 
@@ -16,7 +16,7 @@
 - Oscillation (`A->B->A->B`): `STOPPED_OSCILLATION`
 - Refusal / max_tokens / pause_turn: `ESCALATED_REFUSAL` / `ESCALATED_MAX_TOKENS` / `COMPLETED`
 - Persisted checkpoint resume: `minh=overslept @ 07:10`
-- Context compaction: 341 -> 238 tokens (goalRestated=true)
+- Context compaction: 341 -> 242 tokens (goalRestated=true)
 - Hooks precedence & Stop gate: PreToolUse=`deny`, Stop=`deny`
 - Isolated subagent: 5472B -> 281B
 - Structured spans recorded: 86 spans in `evidence/g4-agent/traces.jsonl`
