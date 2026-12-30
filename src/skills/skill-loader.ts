@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { validateStoryRules } from "../../.agents/skills/story-rules-audit/scripts/validate-story-rules.ts";
+import { chatWithLlm } from "../llm/client.ts";
 
 export interface SkillFrontmatter {
   name: string;
@@ -23,6 +24,24 @@ export interface LoadingTraceEvent {
   sourceCodeLoadedIntoContext: boolean;
   timestamp: string;
 }
+
+export interface SkillRoutingDecision {
+  selectedSkill: string | null;
+  reason: string;
+  rawResponse: string;
+  model: string;
+  provider: "gemini" | "openai" | "mock";
+  responseId?: string;
+  latencyMs: number;
+  timestamp: string;
+}
+
+/**
+ * Historical v1.0.0 broad description (before Trigger Engineering in v1.1.0).
+ * Lacked explicit "when NOT to use" boundary against sibling skill `story-pacing-review` and Judge/Narrator tasks.
+ */
+export const V1_0_BROAD_AUDIT_DESCRIPTION =
+  "Audits, checks, and reviews AI Storyteller story rules, scenes, narration, dialogue, and character states.";
 
 export class ThreeTierSkillLoader {
   private readonly skillsRoot: string;
@@ -165,41 +184,74 @@ export function validateSkillSpec(meta: SkillFrontmatter): { valid: boolean; err
   return { valid: errors.length === 0, errors };
 }
 
-export function routeSkillByDescription(
-  prompt: string,
-  skills: SkillFrontmatter[],
-  mode: "v1.0_broad" | "v1.1_engineered" = "v1.1_engineered"
-): string | null {
-  const lower = prompt.toLowerCase();
+function stripJsonFence(raw: string): string {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return match ? match[1].trim() : trimmed;
+}
 
-  if (mode === "v1.0_broad") {
-    if (/(story|truyện|rule|luật|kiểm tra|review|minh|lan|khung|scene)/i.test(lower)) {
-      return "story-rules-audit";
+/**
+ * S04 Live Agent Skill Router:
+ * Sends ONLY Tier-1 metadata (`name` + `description` read from SKILL.md) and the user prompt
+ * to a real LLM agent so the model itself decides whether to activate a skill or return null.
+ * No regex or keyword shortcuts are used.
+ */
+export async function routeSkillWithAgent(params: {
+  userPrompt: string;
+  skills: Array<{ name: string; description: string }>;
+}): Promise<SkillRoutingDecision> {
+  const skillCatalog = params.skills
+    .map((s) => `- name: "${s.name}"\n  description: "${s.description}"`)
+    .join("\n");
+
+  const systemPrompt = [
+    "You are an AI coding & game-engine Agent deciding whether to activate one of your installed skills for a user request.",
+    "You ONLY see Tier-1 skill metadata (name and description) below.",
+    "Rules:",
+    "1. Carefully read each skill's description (what it does, when to use it, and any 'Do not use for...' exclusions).",
+    "2. Activate a skill ONLY if the user's request clearly matches that skill's purpose and is NOT excluded by its description.",
+    "3. If NO skill matches (e.g., general QA, writing stories directly, judging level solutions, CSS/TypeScript tasks), return selected_skill as null.",
+    "4. Return ONLY a single valid JSON object with keys: {\"selected_skill\": \"<exact skill name or null>\", \"reason\": \"<1 short sentence>\"}.",
+    "",
+    "Installed skills:",
+    skillCatalog,
+  ].join("\n");
+
+  const resp = await chatWithLlm({
+    systemPrompt,
+    messages: [{ role: "user", content: `User request: ${params.userPrompt}` }],
+    temperature: 0,
+    maxOutputTokens: 200,
+    responseMimeType: "application/json",
+  });
+
+  const validNames = new Set(params.skills.map((s) => s.name));
+  let selectedSkill: string | null = null;
+  let reason = "Unparseable router JSON";
+
+  try {
+    const parsed = JSON.parse(stripJsonFence(resp.content)) as {
+      selected_skill?: string | null;
+      reason?: string;
+    };
+    if (typeof parsed.selected_skill === "string" && validNames.has(parsed.selected_skill)) {
+      selectedSkill = parsed.selected_skill;
+    } else {
+      selectedSkill = null;
     }
-    return null;
+    reason = typeof parsed.reason === "string" && parsed.reason.trim() ? parsed.reason.trim() : "No reason provided";
+  } catch {
+    selectedSkill = null;
   }
 
-  const negativeForAudit =
-    /(lời thoại|dialogue|pacing|nhịp truyện|hài hước|emoji|giọng văn|chấm điểm màn|judge\s+(level|solution)|buộc tội|viết câu chuyện|xếp khung)/i.test(
-      lower
-    );
-  const auditVerb =
-    /(audit|verify|validate|cross-check|inspect|kiểm tra|xác thực|đối chiếu|rà soát)/i.test(lower);
-  const auditNoun =
-    /(story_rules|rule files|bedroom_rules|bus_stop_rules|school_rules|library_rules|luật|quy tắc|scene rules|metadata|access_level|chuyển trạng thái|state transition)/i.test(
-      lower
-    );
-
-  if (auditVerb && auditNoun && !negativeForAudit) {
-    return skills.find((s) => s.name === "story-rules-audit")?.name ?? null;
-  }
-
-  const pacingMatch =
-    /(pacing|nhịp truyện|lời thoại|dialogue|emoji|giọng văn|narration)/i.test(lower) &&
-    /(review|đánh giá|kiểm tra|check)/i.test(lower);
-  if (pacingMatch) {
-    return skills.find((s) => s.name === "story-pacing-review")?.name ?? null;
-  }
-
-  return null;
+  return {
+    selectedSkill,
+    reason,
+    rawResponse: resp.content,
+    model: resp.model,
+    provider: resp.provider,
+    responseId: resp.responseId,
+    latencyMs: resp.latencyMs,
+    timestamp: resp.timestamp,
+  };
 }
