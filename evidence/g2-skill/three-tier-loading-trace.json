@@ -1,8 +1,8 @@
 {
   "skill": "story-rules-audit",
   "tier1_startup_bytes": 817,
-  "tier2_activation_bytes": 1930,
-  "tier3_on_demand_bytes": 6101,
+  "tier2_activation_bytes": 1947,
+  "tier3_on_demand_bytes": 17859,
   "any_script_source_loaded": false,
   "events": [
     {
@@ -12,7 +12,7 @@
       "resource": "story-pacing-review/SKILL.md (frontmatter only)",
       "bytesLoadedIntoContext": 359,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-28T09:10:41.297Z"
+      "timestamp": "2026-12-30T03:15:39.949Z"
     },
     {
       "tier": 1,
@@ -21,25 +21,25 @@
       "resource": "story-rules-audit/SKILL.md (frontmatter only)",
       "bytesLoadedIntoContext": 458,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-28T09:10:41.298Z"
+      "timestamp": "2026-12-30T03:15:39.949Z"
     },
     {
       "tier": 2,
       "stage": "skill_activation",
       "skillName": "story-rules-audit",
       "resource": "story-rules-audit/SKILL.md (body)",
-      "bytesLoadedIntoContext": 1930,
+      "bytesLoadedIntoContext": 1947,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-28T09:10:41.299Z"
+      "timestamp": "2026-12-30T03:15:39.950Z"
     },
     {
       "tier": 3,
       "stage": "on_demand_resource",
       "skillName": "story-rules-audit",
       "resource": "story-rules-audit/references/permissions-and-freedom.md",
-      "bytesLoadedIntoContext": 3256,
+      "bytesLoadedIntoContext": 3279,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-28T09:10:41.299Z"
+      "timestamp": "2026-12-30T03:15:39.990Z"
     },
     {
       "tier": 3,
@@ -48,7 +48,7 @@
       "resource": "story-rules-audit/assets/audit-report-template.md",
       "bytesLoadedIntoContext": 342,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-28T09:10:41.305Z"
+      "timestamp": "2026-12-30T03:15:39.990Z"
     },
     {
       "tier": 3,
@@ -57,7 +57,7 @@
       "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
       "bytesLoadedIntoContext": 2308,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-28T09:10:41.307Z"
+      "timestamp": "2026-12-30T03:15:39.991Z"
     },
     {
       "tier": 3,
@@ -66,7 +66,61 @@
       "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
       "bytesLoadedIntoContext": 195,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-28T09:10:41.307Z"
+      "timestamp": "2026-12-30T03:15:39.991Z"
+    },
+    {
+      "tier": 3,
+      "stage": "script_stdout",
+      "skillName": "story-rules-audit",
+      "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
+      "bytesLoadedIntoContext": 2308,
+      "sourceCodeLoadedIntoContext": false,
+      "timestamp": "2026-12-30T03:15:42.231Z"
+    },
+    {
+      "tier": 3,
+      "stage": "script_stdout",
+      "skillName": "story-rules-audit",
+      "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
+      "bytesLoadedIntoContext": 2308,
+      "sourceCodeLoadedIntoContext": false,
+      "timestamp": "2026-12-30T03:15:51.183Z"
+    },
+    {
+      "tier": 3,
+      "stage": "script_stdout",
+      "skillName": "story-rules-audit",
+      "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
+      "bytesLoadedIntoContext": 2308,
+      "sourceCodeLoadedIntoContext": false,
+      "timestamp": "2026-12-30T03:16:07.402Z"
+    },
+    {
+      "tier": 3,
+      "stage": "script_stdout",
+      "skillName": "story-rules-audit",
+      "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
+      "bytesLoadedIntoContext": 2308,
+      "sourceCodeLoadedIntoContext": false,
+      "timestamp": "2026-12-30T03:16:17.250Z"
+    },
+    {
+      "tier": 3,
+      "stage": "script_stdout",
+      "skillName": "story-rules-audit",
+      "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
+      "bytesLoadedIntoContext": 195,
+      "sourceCodeLoadedIntoContext": false,
+      "timestamp": "2026-12-30T03:16:29.569Z"
+    },
+    {
+      "tier": 3,
+      "stage": "script_stdout",
+      "skillName": "story-rules-audit",
+      "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
+      "bytesLoadedIntoContext": 2308,
+      "sourceCodeLoadedIntoContext": false,
+      "timestamp": "2026-12-30T03:16:39.292Z"
     }
   ]
 }
