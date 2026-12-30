@@ -88,7 +88,7 @@ export function buildNarratorPrompt(params: {
     return {
       promptId: "narrator-agent",
       version: "1.0.0",
-      modelPin: "gpt-4o-mini",
+      modelPin: process.env.GEMINI_MODEL ?? "gemini-2.5-flash",
       systemPrompt: template,
       userPrompt: `Rules:\n${plainRules}\n\nPanel: ${sanitizedInput}`,
     };
@@ -116,7 +116,7 @@ export function buildNarratorPrompt(params: {
   return {
     promptId: "narrator-agent",
     version: "1.1.0",
-    modelPin: "gpt-4o-mini",
+    modelPin: process.env.GEMINI_MODEL ?? "gemini-2.5-flash",
     systemPrompt: template,
     userPrompt,
   };

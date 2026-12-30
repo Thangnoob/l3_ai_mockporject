@@ -1,7 +1,7 @@
 ---
 prompt_id: narrator-agent
 version: 1.1.0
-model_pin: gpt-4o-mini
+model_pin: gemini-2.5-flash
 status: production
 changelog: "Separated instructions, story rules context, world state, 4 diverse few-shot <example> cases, and untrusted panel input via XML tags with explicit abstention and output contract."
 ---
@@ -19,7 +19,7 @@ changelog: "Separated instructions, story rules context, world state, 4 diverse 
   </positive_rules>
 
   <output_contract>
-    Trả về DUY NHẤT một đối tượng JSON hợp lệ (không bọc markdown fence, không thêm lời giải thích) theo schema:
+    Trả về DUY NHẤT một đối tượng JSON hợp lệ bắt đầu trực tiếp bằng `{` và kết thúc bằng `}` (TUYỆT ĐỐI không bọc markdown code fence như ```json, không thêm lời giải thích) theo schema:
     {
       "narration": "string (1-300 ký tự, 1-2 câu kể chuyện tiếng Việt sinh động)",
       "emoji": "string (1-16 ký tự emoji minh họa trạng thái khung truyện)",

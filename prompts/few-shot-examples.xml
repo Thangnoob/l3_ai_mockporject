@@ -15,7 +15,7 @@
   </example>
 
   <example id="ex-4-abstention-unknown-scene">
-    <input>scene=moon_base, character=minh, current_state=normal, time=06:30</input>
+    <input>scene=volcano_crater, character=minh, current_state=normal, time=06:30</input>
     <output>{"narration":"Không tìm thấy luật tương tác cho bối cảnh này trong kho quy tắc hiện tại của trò chơi.","emoji":"❓","next_state":"normal","time_status":"06:30","cited_rules":[],"is_unknown":true}</output>
   </example>
 </examples>

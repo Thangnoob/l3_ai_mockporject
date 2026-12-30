@@ -27,7 +27,7 @@ npm run eval:all
   npm run demo:skill
   ```
 
-*(Mặc định chạy bằng offline deterministic adapter; có thể cấu hình `LLM_PROVIDER=openai` và `OPENAI_API_KEY` trong `.env` để gọi LLM thực.)*
+*(Các bộ đánh giá Prompting & Skill sử dụng **Live LLM API** — khuyến nghị **Gemini API Free Tier** bằng cách sao chép `.env.example` thành `.env` và điền `GEMINI_API_KEY`; hỗ trợ cả `LLM_PROVIDER=openai` với `OPENAI_API_KEY`.)*
 
 ## Cấu trúc thư mục
 

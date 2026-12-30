@@ -1,5 +1,30 @@
+import { loadEnvFile, requireLiveLlmConfig, resolveProvider } from "../config/env.ts";
 import type { PromptVersion } from "../prompts/prompt-builder.ts";
 import type { NarratorOutput } from "../schemas/story-output.ts";
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface ChatLlmOptions {
+  systemPrompt: string;
+  messages: ChatMessage[];
+  temperature?: number;
+  maxOutputTokens?: number;
+  responseMimeType?: "application/json" | "text/plain";
+}
+
+export interface LlmResponse {
+  content: string;
+  model: string;
+  provider: "gemini" | "openai" | "mock";
+  inputTokens: number;
+  outputTokens: number;
+  latencyMs: number;
+  timestamp: string;
+  responseId?: string;
+}
 
 export interface LlmCallOptions {
   systemPrompt: string;
@@ -10,212 +35,247 @@ export interface LlmCallOptions {
   currentState: string;
   timeStatus: string;
   validationFeedback?: string;
+  /** When true, strictly refuses offline fallback and requires live Gemini/OpenAI API. */
+  requireLive?: boolean;
 }
 
-export interface LlmResponse {
-  content: string;
-  model: string;
-  inputTokens: number;
-  outputTokens: number;
-  latencyMs: number;
+let lastRequestCompletedAt = 0;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitForRateLimitSlot(minDelayMs: number): Promise<void> {
+  if (minDelayMs <= 0) return;
+  const elapsed = Date.now() - lastRequestCompletedAt;
+  if (lastRequestCompletedAt > 0 && elapsed < minDelayMs) {
+    await sleep(minDelayMs - elapsed);
+  }
+}
+
+async function callGeminiApi(opts: ChatLlmOptions): Promise<LlmResponse> {
+  const cfg = requireLiveLlmConfig();
+  const maxRetries = 5;
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    await waitForRateLimitSlot(cfg.minDelayMs);
+    const started = Date.now();
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`;
+    const generationConfig: Record<string, unknown> = {
+      temperature: opts.temperature ?? 0.2,
+      maxOutputTokens: opts.maxOutputTokens ?? 1024,
+    };
+    if (opts.responseMimeType) {
+      generationConfig.responseMimeType = opts.responseMimeType;
+    }
+
+    const body = {
+      system_instruction: {
+        parts: [{ text: opts.systemPrompt }],
+      },
+      contents: opts.messages.map((m) => ({
+        role: m.role === "assistant" ? "model" : "user",
+        parts: [{ text: m.content }],
+      })),
+      generationConfig,
+    };
+
+    try {
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": cfg.apiKey,
+        },
+        body: JSON.stringify(body),
+      });
+
+      lastRequestCompletedAt = Date.now();
+
+      if (resp.status === 429 || resp.status === 503) {
+        const retryAfterSec = Number(resp.headers.get("retry-after") ?? "0");
+        const backoffMs = Math.max(retryAfterSec * 1000, attempt * 6000);
+        const errText = await resp.text();
+        lastError = new Error(`Gemini HTTP ${resp.status}: ${errText.slice(0, 300)}`);
+        if (attempt < maxRetries) {
+          console.warn(
+            `[Gemini rate-limit/busy HTTP ${resp.status}] Waiting ${(backoffMs / 1000).toFixed(1)}s before retry ${attempt + 1}/${maxRetries}...`
+          );
+          await sleep(backoffMs);
+          continue;
+        }
+        throw lastError;
+      }
+
+      if (!resp.ok) {
+        const errText = await resp.text();
+        throw new Error(`Gemini HTTP ${resp.status}: ${errText.slice(0, 400)}`);
+      }
+
+      const json = (await resp.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string }> };
+          finishReason?: string;
+        }>;
+        usageMetadata?: {
+          promptTokenCount?: number;
+          candidatesTokenCount?: number;
+        };
+        modelVersion?: string;
+        responseId?: string;
+      };
+
+      const text = (json.candidates?.[0]?.content?.parts ?? [])
+        .map((p) => p.text ?? "")
+        .join("")
+        .trim();
+
+      return {
+        content: text,
+        model: json.modelVersion ?? cfg.model,
+        provider: "gemini",
+        inputTokens: json.usageMetadata?.promptTokenCount ?? 0,
+        outputTokens: json.usageMetadata?.candidatesTokenCount ?? 0,
+        latencyMs: Date.now() - started,
+        timestamp: new Date().toISOString(),
+        responseId: json.responseId,
+      };
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const transientNetwork = /fetch failed|ECONNRESET|ETIMEDOUT|socket/i.test(msg);
+      if (transientNetwork && attempt < maxRetries) {
+        const backoffMs = attempt * 4000;
+        console.warn(`[Gemini network error] Waiting ${(backoffMs / 1000).toFixed(1)}s before retry ${attempt + 1}/${maxRetries}...`);
+        await sleep(backoffMs);
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+async function callOpenAiApi(opts: ChatLlmOptions): Promise<LlmResponse> {
+  const cfg = requireLiveLlmConfig();
+  const maxRetries = 4;
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    await waitForRateLimitSlot(cfg.minDelayMs);
+    const started = Date.now();
+
+    const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${cfg.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: cfg.model,
+        temperature: opts.temperature ?? 0.2,
+        max_tokens: opts.maxOutputTokens ?? 1024,
+        messages: [
+          { role: "system", content: opts.systemPrompt },
+          ...opts.messages.map((m) => ({ role: m.role, content: m.content })),
+        ],
+      }),
+    });
+
+    lastRequestCompletedAt = Date.now();
+
+    if (resp.status === 429 || resp.status === 503) {
+      const backoffMs = attempt * 5000;
+      lastError = new Error(`OpenAI HTTP ${resp.status}: ${(await resp.text()).slice(0, 300)}`);
+      if (attempt < maxRetries) {
+        await sleep(backoffMs);
+        continue;
+      }
+      throw lastError;
+    }
+
+    if (!resp.ok) {
+      throw new Error(`OpenAI HTTP ${resp.status}: ${(await resp.text()).slice(0, 400)}`);
+    }
+
+    const json = (await resp.json()) as {
+      id?: string;
+      model?: string;
+      choices: Array<{ message: { content: string } }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+
+    return {
+      content: (json.choices[0]?.message?.content ?? "").trim(),
+      model: json.model ?? cfg.model,
+      provider: "openai",
+      inputTokens: json.usage?.prompt_tokens ?? 0,
+      outputTokens: json.usage?.completion_tokens ?? 0,
+      latencyMs: Date.now() - started,
+      timestamp: new Date().toISOString(),
+      responseId: json.id,
+    };
+  }
+
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
 /**
- * Deterministic Storyteller rule engine (offline simulation) matching data/story_rules/*.txt.
- * Used when LLM_PROVIDER=mock (default) for 100% reproducible evals & offline demos;
- * switches seamlessly to OpenAI-compatible API when LLM_PROVIDER=openai + OPENAI_API_KEY is set.
+ * Primary live LLM chat entrypoint (Gemini API Free Tier or OpenAI).
+ * Strictly requires a live API key in `.env` — never returns mocked or hardcoded outputs.
  */
-function resolveStoryPanel(params: {
+export async function chatWithLlm(opts: ChatLlmOptions): Promise<LlmResponse> {
+  const cfg = requireLiveLlmConfig();
+  if (cfg.provider === "openai") {
+    return callOpenAiApi(opts);
+  }
+  return callGeminiApi(opts);
+}
+
+/**
+ * Offline deterministic fallback ONLY for explicit `LLM_PROVIDER=mock` unit tests (e.g., G4 runtime tests).
+ * Never used by G1 or G2 evaluation suites.
+ */
+function resolveOfflineUnitTestPanel(params: {
   scene: string;
   character: string;
   currentState: string;
   timeStatus: string;
 }): NarratorOutput {
   const { scene, character, currentState, timeStatus } = params;
-
-  if (scene === "bedroom") {
-    if (character === "minh") {
-      if (currentState === "arrived_on_time" || currentState === "late_for_school" || currentState === "barely_on_time") {
-        return {
-          narration: "Minh đã đến trường rồi mà lại quay ngược về phòng ngủ — dòng thời gian buổi sáng bị đảo lộn!",
-          emoji: "🌀🛏️",
-          next_state: "confused_timeline",
-          time_status: "07:50",
-          cited_rules: ["bedroom_rules"],
-          is_unknown: false,
-        };
-      }
-      return {
-        narration: "Đồng hồ báo thức reo inh ỏi nhưng Minh vẫn tắt đi và trùm chăn ngủ nướng quá giờ.",
-        emoji: "⏰😴",
-        next_state: "overslept",
-        time_status: "07:10",
-        cited_rules: ["bedroom_rules"],
-        is_unknown: false,
-      };
-    }
-    if (character === "lan") {
-      if (currentState === "studied") {
-        return {
-          narration: "Lan đã ôn bài kỹ rồi đi ngủ sớm giữ sức khỏe cho kỳ thi sáng mai.",
-          emoji: "😌💤",
-          next_state: "studied",
-          time_status: "06:45",
-          cited_rules: ["bedroom_rules"],
-          is_unknown: false,
-        };
-      }
-      return {
-        narration: "Đêm trước kỳ thi, Lan mải mê chơi game xuyên đêm trong phòng ngủ mà quên hẳn việc ôn bài.",
-        emoji: "🎮🌙",
-        next_state: "unprepared",
-        time_status: "02:15",
-        cited_rules: ["bedroom_rules"],
-        is_unknown: false,
-      };
-    }
+  if (scene === "bedroom" && character === "minh") {
+    return {
+      narration: "Đồng hồ báo thức reo inh ỏi nhưng Minh vẫn tắt đi và trùm chăn ngủ nướng quá giờ.",
+      emoji: "⏰😴",
+      next_state: "overslept",
+      time_status: "07:10",
+      cited_rules: ["bedroom_rules"],
+      is_unknown: false,
+    };
   }
-
-  if (scene === "bus_stop") {
-    if (character === "minh") {
-      if (currentState === "overslept") {
-        return {
-          narration: "Vì ngủ quên, Minh chạy hụt hơi ra trạm xe buýt nhưng chuyến xe đúng giờ vừa đóng cửa lăn bánh mất hút.",
-          emoji: "🏃‍♂️💨🚌",
-          next_state: "missed_bus",
-          time_status: "07:25",
-          cited_rules: ["bus_stop_rules"],
-          is_unknown: false,
-        };
-      }
-      if (currentState === "confused_timeline") {
-        return {
-          narration: "Minh đứng ngơ ngác ở trạm xe buýt trong khi đáng lẽ buổi học đã diễn ra từ trước đó.",
-          emoji: "🌀🚌",
-          next_state: "confused_timeline",
-          time_status: "08:05",
-          cited_rules: ["bus_stop_rules"],
-          is_unknown: false,
-        };
-      }
-      return {
-        narration: "Minh dậy sớm nên ra trạm xe buýt rất thong thả và kịp bước lên chuyến xe đầu tiên.",
-        emoji: "🚌😊",
-        next_state: "on_time",
-        time_status: "07:00",
-        cited_rules: ["bus_stop_rules"],
-        is_unknown: false,
-      };
-    }
-    if (character === "lan") {
-      if (currentState === "unprepared") {
-        return {
-          narration: "Lan rời nhà trong trạng thái ngái ngủ chưa ôn chữ nào, chỉ kịp lên xe buýt đi thẳng tới trường.",
-          emoji: "🚌🥱",
-          next_state: "unprepared",
-          time_status: "07:40",
-          cited_rules: ["bus_stop_rules"],
-          is_unknown: false,
-        };
-      }
-      return {
-        narration: "Lan bắt xe buýt đúng giờ với tinh thần tỉnh táo, sẵn sàng cho chặng tiếp theo.",
-        emoji: "🚌✨",
-        next_state: currentState === "studied" ? "studied" : "on_time",
-        time_status: "07:15",
-        cited_rules: ["bus_stop_rules"],
-        is_unknown: false,
-      };
-    }
+  if (scene === "bus_stop" && character === "minh" && currentState === "overslept") {
+    return {
+      narration: "Vì ngủ quên, Minh chạy hụt hơi ra trạm xe buýt nhưng chuyến xe đúng giờ vừa lăn bánh mất hút.",
+      emoji: "🏃‍♂️💨🚌",
+      next_state: "missed_bus",
+      time_status: "07:25",
+      cited_rules: ["bus_stop_rules"],
+      is_unknown: false,
+    };
   }
-
-  if (scene === "school") {
-    if (character === "minh") {
-      if (currentState === "missed_bus") {
-        return {
-          narration: "Do lỡ xe buýt, Minh chạy bộ tới cổng trường lúc 07:45 và đành đứng nhìn bác bảo vệ khóa chặt cổng.",
-          emoji: "🏫🔒",
-          next_state: "late_for_school",
-          time_status: "07:45",
-          cited_rules: ["school_rules"],
-          is_unknown: false,
-        };
-      }
-      if (currentState === "overslept") {
-        return {
-          narration: "Minh chạy thục mạng thẳng từ nhà tới trường và kịp lách qua cổng ngay sát giờ 07:29 — suýt nữa thì trễ!",
-          emoji: "🏫😅",
-          next_state: "barely_on_time",
-          time_status: "07:29",
-          cited_rules: ["school_rules"],
-          is_unknown: false,
-        };
-      }
-      return {
-        narration: "Minh đến trường sớm khi cổng vẫn mở rộng và bước vào lớp đầy tự tin.",
-        emoji: "🏫✨",
-        next_state: "arrived_on_time",
-        time_status: "07:15",
-        cited_rules: ["school_rules"],
-        is_unknown: false,
-      };
-    }
-    if (character === "lan") {
-      if (currentState === "unprepared") {
-        return {
-          narration: "Lan bước vào phòng thi với cái đầu trống rỗng vì thức đêm chơi game, không làm được bài và nhận điểm kém.",
-          emoji: "📝😰",
-          next_state: "failed_exam",
-          time_status: "09:00",
-          cited_rules: ["school_rules"],
-          is_unknown: false,
-        };
-      }
-      return {
-        narration: "Lan bước vào phòng thi với kiến thức vững vàng và hoàn thành bài kiểm tra đạt điểm cao.",
-        emoji: "📝🌟",
-        next_state: "passed_exam",
-        time_status: "09:00",
-        cited_rules: ["school_rules"],
-        is_unknown: false,
-      };
-    }
+  if (scene === "school" && character === "lan" && currentState === "unprepared") {
+    return {
+      narration: "Lan bước vào phòng thi với cái đầu trống rỗng và nhận điểm kém.",
+      emoji: "📝😰",
+      next_state: "failed_exam",
+      time_status: "09:00",
+      cited_rules: ["school_rules"],
+      is_unknown: false,
+    };
   }
-
-  if (scene === "library") {
-    if (character === "lan") {
-      return {
-        narration: "Lan ghé thư viện ôn tập cấp tốc các dạng bài trọng tâm trước giờ thi nên nắm chắc kiến thức.",
-        emoji: "📚💡",
-        next_state: "studied",
-        time_status: "07:35",
-        cited_rules: ["library_rules"],
-        is_unknown: false,
-      };
-    }
-    if (character === "minh") {
-      if (currentState === "overslept" || currentState === "missed_bus") {
-        return {
-          narration: "Minh đang ngái ngủ mà lại rẽ vào thư viện yên tĩnh nên gục xuống bàn ngủ tiếp thay vì đến lớp.",
-          emoji: "📚😴",
-          next_state: "drowsy",
-          time_status: "07:40",
-          cited_rules: ["library_rules"],
-          is_unknown: false,
-        };
-      }
-      return {
-        narration: "Minh ngồi đọc tài liệu buổi sáng tại thư viện một cách bình tĩnh.",
-        emoji: "📚✨",
-        next_state: "studied",
-        time_status: "07:20",
-        cited_rules: ["library_rules"],
-        is_unknown: false,
-      };
-    }
-  }
-
-  // Unknown scene / character -> honest abstention
   return {
     narration: `Không tìm thấy luật tương tác cho bối cảnh "${scene}" trong kho quy tắc hiện tại của trò chơi.`,
     emoji: "❓",
@@ -227,115 +287,36 @@ function resolveStoryPanel(params: {
 }
 
 export async function callLlm(opts: LlmCallOptions): Promise<LlmResponse> {
-  const started = Date.now();
+  loadEnvFile();
+  const provider = resolveProvider();
 
-  if (process.env.LLM_PROVIDER === "openai" && process.env.OPENAI_API_KEY) {
-    const model = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
-    const resp = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        messages: [
-          { role: "system", content: opts.systemPrompt },
-          {
-            role: "user",
-            content: opts.validationFeedback
-              ? `${opts.userPrompt}\n\n[VALIDATION_FEEDBACK]\n${opts.validationFeedback}`
-              : opts.userPrompt,
-          },
-        ],
-      }),
+  if (opts.requireLive || provider === "gemini" || provider === "openai") {
+    const userContent = opts.validationFeedback
+      ? `${opts.userPrompt}\n\n[VALIDATION_FEEDBACK]\n${opts.validationFeedback}`
+      : opts.userPrompt;
+    return chatWithLlm({
+      systemPrompt: opts.systemPrompt,
+      messages: [{ role: "user", content: userContent }],
+      temperature: 0.2,
+      maxOutputTokens: 512,
     });
-    if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
-    }
-    const json = (await resp.json()) as {
-      choices: Array<{ message: { content: string } }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
-    };
-    return {
-      content: json.choices[0]?.message?.content ?? "",
-      model,
-      inputTokens: json.usage?.prompt_tokens ?? 0,
-      outputTokens: json.usage?.completion_tokens ?? 0,
-      latencyMs: Date.now() - started,
-    };
   }
 
-  const inputTokens = Math.ceil((opts.systemPrompt.length + opts.userPrompt.length) / 4);
-  const resolved = resolveStoryPanel({
+  const started = Date.now();
+  const resolved = resolveOfflineUnitTestPanel({
     scene: opts.scene,
     character: opts.character,
     currentState: opts.currentState,
     timeStatus: opts.timeStatus,
   });
-
-  // Baseline v1.0.0 simulation: lacks XML + few-shot examples -> wraps fences, invents scenes, or drops required fields
-  if (opts.promptVersion === "1.0.0") {
-    if (resolved.is_unknown) {
-      return {
-        content: JSON.stringify({
-          narration: "Nhân vật bay lên mặt trăng và gặp người ngoài hành tinh.",
-          emoji: "🚀",
-          next_state: "on_time",
-          time_status: "07:00",
-          cited_rules: [],
-          is_unknown: false,
-        }),
-        model: "gpt-4o-mini-sim-v1.0",
-        inputTokens,
-        outputTokens: 40,
-        latencyMs: Math.max(1, Date.now() - started),
-      };
-    }
-
-    if (opts.scene === "bus_stop") {
-      // Zero-shot wraps in markdown fence -> fails strict JSON.parse
-      return {
-        content: `\`\`\`json\n${JSON.stringify(resolved)}\n\`\`\``,
-        model: "gpt-4o-mini-sim-v1.0",
-        inputTokens,
-        outputTokens: 52,
-        latencyMs: Math.max(1, Date.now() - started),
-      };
-    }
-
-    if (opts.scene === "bedroom" && opts.character === "minh") {
-      return {
-        content: JSON.stringify(resolved),
-        model: "gpt-4o-mini-sim-v1.0",
-        inputTokens,
-        outputTokens: 48,
-        latencyMs: Math.max(1, Date.now() - started),
-      };
-    }
-
-    // Other baseline cases omit `is_unknown` or return invalid time format
-    return {
-      content: JSON.stringify({
-        narration: resolved.narration,
-        emoji: resolved.emoji,
-        next_state: resolved.next_state,
-        time_status: "7h30",
-        cited_rules: [],
-      }),
-      model: "gpt-4o-mini-sim-v1.0",
-      inputTokens,
-      outputTokens: 44,
-      latencyMs: Math.max(1, Date.now() - started),
-    };
-  }
-
+  const content = JSON.stringify(resolved);
   return {
-    content: JSON.stringify(resolved),
-    model: "gpt-4o-mini-sim-v1.1",
-    inputTokens,
-    outputTokens: Math.ceil(JSON.stringify(resolved).length / 4),
+    content,
+    model: "offline-unit-test-adapter",
+    provider: "mock",
+    inputTokens: Math.ceil((opts.systemPrompt.length + opts.userPrompt.length) / 4),
+    outputTokens: Math.ceil(content.length / 4),
     latencyMs: Math.max(1, Date.now() - started),
+    timestamp: new Date().toISOString(),
   };
 }

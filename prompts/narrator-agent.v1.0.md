@@ -1,7 +1,7 @@
 ---
 prompt_id: narrator-agent
 version: 1.0.0
-model_pin: gpt-4o-mini
+model_pin: gemini-2.5-flash
 status: baseline
 ---
 Bạn là Biên kịch (Narrator) cho game AI Storyteller.
