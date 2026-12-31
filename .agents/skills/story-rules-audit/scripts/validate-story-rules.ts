@@ -29,8 +29,13 @@ export function validateStoryRules(
   const resolvedBase = path.resolve(process.cwd(), "data", "story_rules");
   const resolvedTarget = path.resolve(rulesDir);
 
-  // Safety check (S03 negative case): prevent path traversal outside data/story_rules
-  if (!resolvedTarget.startsWith(resolvedBase)) {
+  // Safety check (S03 negative case, hardened in v1.1.1):
+  // Enforce strict directory boundary with path.sep to block both parent traversal (../, prompts/)
+  // and sibling-prefix escapes (e.g. data/story_rules_evil).
+  const isInsideBase =
+    resolvedTarget === resolvedBase ||
+    resolvedTarget.startsWith(`${resolvedBase}${path.sep}`);
+  if (!isInsideBase) {
     return {
       ok: false,
       caller_role: callerRole,

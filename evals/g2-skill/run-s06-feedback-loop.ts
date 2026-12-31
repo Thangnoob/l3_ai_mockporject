@@ -58,7 +58,7 @@ async function runAutonomousSkillAgent(params: {
   const maxTurns = params.maxTurns ?? 8;
 
   const systemPrompt = [
-    "You are an autonomous AI Agent executing the activated skill `story-rules-audit` (v1.1.0).",
+    "You are an autonomous AI Agent executing the activated skill `story-rules-audit` (v1.1.1).",
     "Follow the exact 5-step workflow and guardrails in SKILL.md below.",
     "",
     "=== SKILL.md ===",

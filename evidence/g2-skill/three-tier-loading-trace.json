@@ -1,8 +1,8 @@
 {
   "skill": "story-rules-audit",
   "tier1_startup_bytes": 817,
-  "tier2_activation_bytes": 1947,
-  "tier3_on_demand_bytes": 17859,
+  "tier2_activation_bytes": 2735,
+  "tier3_on_demand_bytes": 18069,
   "any_script_source_loaded": false,
   "events": [
     {
@@ -12,7 +12,7 @@
       "resource": "story-pacing-review/SKILL.md (frontmatter only)",
       "bytesLoadedIntoContext": 359,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-30T03:15:39.949Z"
+      "timestamp": "2026-12-31T02:29:39.485Z"
     },
     {
       "tier": 1,
@@ -21,16 +21,16 @@
       "resource": "story-rules-audit/SKILL.md (frontmatter only)",
       "bytesLoadedIntoContext": 458,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-30T03:15:39.949Z"
+      "timestamp": "2026-12-31T02:29:39.486Z"
     },
     {
       "tier": 2,
       "stage": "skill_activation",
       "skillName": "story-rules-audit",
       "resource": "story-rules-audit/SKILL.md (body)",
-      "bytesLoadedIntoContext": 1947,
+      "bytesLoadedIntoContext": 2735,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-30T03:15:39.950Z"
+      "timestamp": "2026-12-31T02:29:39.486Z"
     },
     {
       "tier": 3,
@@ -39,7 +39,7 @@
       "resource": "story-rules-audit/references/permissions-and-freedom.md",
       "bytesLoadedIntoContext": 3279,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-30T03:15:39.990Z"
+      "timestamp": "2026-12-31T02:29:39.486Z"
     },
     {
       "tier": 3,
@@ -48,7 +48,7 @@
       "resource": "story-rules-audit/assets/audit-report-template.md",
       "bytesLoadedIntoContext": 342,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-30T03:15:39.990Z"
+      "timestamp": "2026-12-31T02:29:39.486Z"
     },
     {
       "tier": 3,
@@ -57,7 +57,7 @@
       "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
       "bytesLoadedIntoContext": 2308,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-30T03:15:39.991Z"
+      "timestamp": "2026-12-31T02:29:39.488Z"
     },
     {
       "tier": 3,
@@ -66,7 +66,16 @@
       "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
       "bytesLoadedIntoContext": 195,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-30T03:15:39.991Z"
+      "timestamp": "2026-12-31T02:29:39.488Z"
+    },
+    {
+      "tier": 3,
+      "stage": "script_stdout",
+      "skillName": "story-rules-audit",
+      "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
+      "bytesLoadedIntoContext": 210,
+      "sourceCodeLoadedIntoContext": false,
+      "timestamp": "2026-12-31T02:29:39.488Z"
     },
     {
       "tier": 3,
@@ -75,7 +84,7 @@
       "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
       "bytesLoadedIntoContext": 2308,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-30T03:15:42.231Z"
+      "timestamp": "2026-12-31T02:29:42.463Z"
     },
     {
       "tier": 3,
@@ -84,7 +93,7 @@
       "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
       "bytesLoadedIntoContext": 2308,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-30T03:15:51.183Z"
+      "timestamp": "2026-12-31T02:29:51.278Z"
     },
     {
       "tier": 3,
@@ -93,7 +102,7 @@
       "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
       "bytesLoadedIntoContext": 2308,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-30T03:16:07.402Z"
+      "timestamp": "2026-12-31T02:30:15.897Z"
     },
     {
       "tier": 3,
@@ -102,7 +111,7 @@
       "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
       "bytesLoadedIntoContext": 2308,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-30T03:16:17.250Z"
+      "timestamp": "2026-12-31T02:30:34.063Z"
     },
     {
       "tier": 3,
@@ -111,7 +120,7 @@
       "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
       "bytesLoadedIntoContext": 195,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-30T03:16:29.569Z"
+      "timestamp": "2026-12-31T02:30:43.241Z"
     },
     {
       "tier": 3,
@@ -120,7 +129,7 @@
       "resource": "story-rules-audit/scripts/validate-story-rules.ts (stdout only)",
       "bytesLoadedIntoContext": 2308,
       "sourceCodeLoadedIntoContext": false,
-      "timestamp": "2026-12-30T03:16:39.292Z"
+      "timestamp": "2026-12-31T02:31:00.430Z"
     }
   ]
 }

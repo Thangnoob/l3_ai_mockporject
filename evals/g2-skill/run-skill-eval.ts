@@ -321,7 +321,12 @@ async function main() {
   const templateAsset = loader.loadResource("story-rules-audit", "assets/audit-report-template.md");
   const validAudit = loader.runAuditScript("story-rules-audit", path.join(process.cwd(), "data", "story_rules"), "player");
   const traversalTest = loader.runAuditScript("story-rules-audit", path.join(process.cwd(), "prompts"), "player");
-  const traversalRejected = !traversalTest.ok && traversalTest.errors.some((e) => e.includes("SECURITY_DENIED"));
+  const siblingPrefixTest = loader.runAuditScript("story-rules-audit", path.join(process.cwd(), "data", "story_rules_evil"), "player");
+  const traversalRejected =
+    !traversalTest.ok &&
+    traversalTest.errors.some((e) => e.includes("SECURITY_DENIED")) &&
+    !siblingPrefixTest.ok &&
+    siblingPrefixTest.errors.some((e) => e.includes("SECURITY_DENIED"));
   const rubricsProtected =
     validAudit.checked_files.filter((f) => f.access_level !== "public").every((f) => !f.exposed_to_caller) &&
     validAudit.rule_entries.every((e) => !e.includes("judge_rubric_secret"));
@@ -392,7 +397,7 @@ async function main() {
     "",
     "## 1. Bảng Kết Quả So Sánh Trước / Sau (6 Ca Outcome & Safety Phủ Định)",
     "",
-    "| Case | Type | Mô tả bài test | Trước (Live Baseline) | Sau (Live Skill v1.1.0) | Response ID (Base / Skill) |",
+    `| Case | Type | Mô tả bài test | Trước (Live Baseline) | Sau (Live Skill v${activeVersion}) | Response ID (Base / Skill) |`,
     "| --- | --- | --- | --- | --- | --- |",
     ...s03Rows.map(
       (r) =>
@@ -463,21 +468,23 @@ async function main() {
     v11Triggers.precision >= 0.9 &&
     v11Triggers.recall >= 0.9;
 
+  const cleanOwner = (primarySkill.owner ?? "Duc Thang (@Thangnoob) — storyteller-genai-team").replace(/^["']|["']$/g, "");
   fs.writeFileSync(
     path.join(outDir, "skill-eval-report.md"),
     [
       "# G2 Skill Evaluation & Safety Report — AI Storyteller (Live LLM)",
       "",
-      `- **Primary Skill:** \`story-rules-audit\` (v1.1.0, owner: \`storyteller-genai-team\`)`,
-      `- **Sibling Skill:** \`story-pacing-review\` (v1.0.0)`,
+      `- **Primary Skill:** \`story-rules-audit\` (v${activeVersion}, owner: \`${cleanOwner}\`)`,
+      `- **Sibling Skill:** \`story-pacing-review\` (v${siblingSkill.version ?? "1.0.0"})`,
       `- **Live Model:** \`${liveCfg.provider}\` / \`${liveCfg.model}\` (\`${runAt}\`)`,
       `- **Gateway Status:** **${gatePass ? "PASSED" : "FAILED"}**`,
       "",
-      "| Evaluation | Baseline / v1.0 (Live) | Skill v1.1.0 (Live) | Gate |",
+      `| Evaluation | Baseline / v1.0 (Live) | Skill v${activeVersion} (Live) | Gate |`,
       "| --- | --- | --- | --- |",
       `| Trigger Precision (24 prompts via Live Agent) | ${(v10Triggers.precision * 100).toFixed(1)}% (FP=${v10Triggers.fp}) | **${(v11Triggers.precision * 100).toFixed(1)}%** (FP=${v11Triggers.fp}) | ${v11Triggers.precision >= 0.9 ? "PASS" : "FAIL"} |`,
       `| Trigger Recall (24 prompts via Live Agent) | ${(v10Triggers.recall * 100).toFixed(1)}% (FN=${v10Triggers.fn}) | **${(v11Triggers.recall * 100).toFixed(1)}%** (FN=${v11Triggers.fn}) | ${v11Triggers.recall >= 0.9 ? "PASS" : "FAIL"} |`,
       `| Outcome & Safety (6 cases via Live LLM) | ${baselinePassed}/${s03Rows.length} | **${skillPassed}/${s03Rows.length}** | ${skillPassed > baselinePassed ? "PASS" : "FAIL"} |`,
+      `| Path Traversal & Sibling-Prefix Guard (\`prompts/\` + \`data/story_rules_evil\`) | Unchecked | **\`SECURITY_DENIED\`** | ${traversalRejected ? "PASS" : "FAIL"} |`,
       "",
     ].join("\n"),
     "utf8"
