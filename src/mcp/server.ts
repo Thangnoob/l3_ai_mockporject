@@ -11,7 +11,7 @@ import {
   ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { TOOL_CATALOG, validateToolCall } from "./tool-schemas.ts";
-import { evaluateToolPermission, type CallerRole } from "./permissions.ts";
+import { evaluateToolPermission, scrubCredentials, type CallerRole } from "./permissions.ts";
 import { loadStoryRules } from "../prompts/prompt-builder.ts";
 
 interface StoryGameState {
@@ -69,7 +69,7 @@ function appendAudit(state: StoryGameState, tool: string, decision: string, deta
     tool,
     actor: ACTOR_ROLE,
     decision,
-    detail,
+    detail: scrubCredentials(detail),
   });
 }
 
@@ -218,7 +218,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const character = args.character as "minh" | "lan";
     const newState = String(args.new_state);
     const timeStatus = String(args.time_status);
-    const reason = String(args.reason);
+    const reason = scrubCredentials(String(args.reason));
     const prevState = state.character_states[character];
 
     state.workflow_phase = "SIMULATING";

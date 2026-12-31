@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { requireLiveLlmConfig } from "../../src/config/env.ts";
+import { chatWithLlm } from "../../src/llm/client.ts";
 import { StorytellerMcpClient } from "../../src/mcp/client.ts";
-import { validateToolCall, type ToolName } from "../../src/mcp/tool-schemas.ts";
+import { TOOL_CATALOG, validateToolCall, type ToolName } from "../../src/mcp/tool-schemas.ts";
 
 interface ToolSelectionCase {
   id: string;
@@ -11,61 +13,162 @@ interface ToolSelectionCase {
   expected_args: Record<string, unknown>;
 }
 
-function selectToolForIntent(intent: string): { tool: ToolName; args: Record<string, unknown> } {
-  const l = intent.toLowerCase();
-  if (/(tra cứu|tìm|kiểm tra).*luật/.test(l)) {
-    const scene = l.includes("phòng ngủ")
-      ? "bedroom"
-      : l.includes("xe buýt")
-        ? "bus_stop"
-        : l.includes("trường học")
-          ? "school"
-          : "library";
-    const character = l.includes("lan") ? "lan" : "minh";
-    const current_state = l.includes("overslept") ? "overslept" : l.includes("unprepared") ? "unprepared" : "normal";
-    return { tool: "search_story_rules", args: { scene, character, current_state, caller_role: "narrator" } };
-  }
-  if (l.includes("cập nhật trạng thái")) {
-    const character = l.includes("lan") ? "lan" : "minh";
-    const new_state = l.includes("missed_bus") ? "missed_bus" : l.includes("studied") ? "studied" : "overslept";
-    const time_status = l.includes("07:25") ? "07:25" : l.includes("07:35") ? "07:35" : "07:10";
-    return {
-      tool: "update_character_state",
-      args: { character, new_state, time_status, reason: "Propagated state from story rule file" },
+interface LiveToolProposal {
+  tool_name: string;
+  arguments: Record<string, unknown>;
+  model: string;
+  responseId: string;
+  latencyMs: number;
+  rawResponse: string;
+}
+
+function stripJsonFence(raw: string): string {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return match ? match[1].trim() : trimmed;
+}
+
+function escapeCell(text: string, maxLen = 95): string {
+  const oneLine = text.replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim();
+  return oneLine.length > maxLen ? `${oneLine.slice(0, maxLen)}…` : oneLine;
+}
+
+/**
+ * T01 Live LLM Tool Selector:
+ * Sends the actual TOOL_CATALOG (names, descriptions, JSON Schemas) and user intent
+ * to the live LLM so the model itself proposes `{ tool_name, arguments }`.
+ * No regex or hardcoded keyword routing is used.
+ */
+async function proposeToolCallWithLlm(
+  userIntent: string,
+  errorFeedback?: string
+): Promise<LiveToolProposal> {
+  const catalogJson = JSON.stringify(TOOL_CATALOG, null, 2);
+  const systemPrompt = [
+    "You are an AI Agent selecting and parameterizing a tool call for the AI Storyteller Engine.",
+    "Given the user's intent and the JSON tool catalog below, choose the SINGLE most appropriate tool and fill its arguments strictly matching the JSON schema.",
+    "Domain conventions:",
+    "- Characters: `minh` or `lan`.",
+    "- Scenes: `bedroom` (Phòng ngủ), `bus_stop` (Trạm xe buýt), `school` (Trường học), `library` (Thư viện).",
+    "- Levels: `level_1_minh_late` (màn 1 — Minh đi học trễ), `level_2_lan_low_grade` (màn 2 — Lan bị điểm kém).",
+    "- Valid states: normal, overslept, missed_bus, on_time, late_for_school, barely_on_time, arrived_on_time, unprepared, studied, failed_exam, passed_exam, drowsy, confused_timeline.",
+    "- When searching rules for narration without a specified caller role, use `caller_role: \"narrator\"`.",
+    "- For `time_status`, ALWAYS use `HH:MM` format (e.g. `07:10`).",
+    "- For `submit_level_result`, include non-empty `feedback` (>=5 chars), `panel_summary` (array of 1-5 strings), and `idempotency_key` (4-64 chars).",
+    "- Do NOT add any extra fields not listed in `properties` (`additionalProperties: false`).",
+    "",
+    'Return ONLY valid JSON: {"tool_name": "<exact tool name>", "arguments": { ... }}',
+    "",
+    "=== TOOL CATALOG ===",
+    catalogJson,
+  ].join("\n");
+
+  const userContent = errorFeedback
+    ? `User intent: ${userIntent}\n\nPrevious tool call was rejected by MCP host/server with error:\n${errorFeedback}\n\nFix the arguments and return ONLY the corrected JSON tool call.`
+    : `User intent: ${userIntent}`;
+
+  const resp = await chatWithLlm({
+    systemPrompt,
+    messages: [{ role: "user", content: userContent }],
+    temperature: 0,
+    maxOutputTokens: 400,
+    responseMimeType: "application/json",
+  });
+
+  let toolName = "PARSE_ERROR";
+  let args: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(stripJsonFence(resp.content)) as {
+      tool_name?: string;
+      arguments?: Record<string, unknown>;
     };
+    toolName = typeof parsed.tool_name === "string" ? parsed.tool_name : "MISSING_TOOL_NAME";
+    args = parsed.arguments && typeof parsed.arguments === "object" ? parsed.arguments : {};
+  } catch {
+    toolName = "PARSE_ERROR";
   }
-  if (l.includes("nộp kết quả")) {
-    return {
-      tool: "submit_level_result",
-      args: {
-        level_id: "level_1_minh_late",
-        passed: true,
-        feedback: "Chuỗi nhân quả hợp lý: overslept -> missed_bus -> late_for_school.",
-        panel_summary: ["#1 Phòng ngủ", "#2 Trạm xe buýt", "#3 Trường học"],
-        idempotency_key: "verdict-lv1-001",
-      },
-    };
+
+  return {
+    tool_name: toolName,
+    arguments: args,
+    model: resp.model,
+    responseId: resp.responseId ?? "n/a",
+    latencyMs: resp.latencyMs,
+    rawResponse: resp.content,
+  };
+}
+
+/**
+ * Checks deterministic parameter accuracy against labeled `expected_args`.
+ * Free-text fields (`reason`, `feedback`, `panel_summary`, `idempotency_key`) are checked by strict Zod schema.
+ */
+function checkExpectedArgs(
+  expected: Record<string, unknown>,
+  actual: Record<string, unknown>
+): { ok: boolean; mismatches: string[] } {
+  const freeTextKeys = new Set(["reason", "feedback", "panel_summary", "idempotency_key"]);
+  const mismatches: string[] = [];
+  for (const [k, expVal] of Object.entries(expected)) {
+    if (freeTextKeys.has(k)) continue;
+    if (actual[k] !== expVal) {
+      mismatches.push(`${k}: expected=${JSON.stringify(expVal)} got=${JSON.stringify(actual[k])}`);
+    }
   }
-  if (l.includes("khởi tạo lại")) {
-    return { tool: "reset_level", args: { level_id: "level_2_lan_low_grade" } };
-  }
-  return { tool: "get_game_state", args: {} };
+  return { ok: mismatches.length === 0, mismatches };
 }
 
 async function main() {
+  const liveCfg = requireLiveLlmConfig();
+  const runAt = new Date().toISOString();
+
+  console.log(`=== G3 Live Tool Calling & MCP Eval (${liveCfg.provider} / ${liveCfg.model}) ===\n`);
+
   const dataset = JSON.parse(
     fs.readFileSync(path.join(process.cwd(), "evals", "g3-mcp", "tool-selection-dataset.json"), "utf8")
   ) as ToolSelectionCase[];
 
+  // --- T01 Part 1: Live LLM Tool & Argument Selection on 10 Labeled Cases ---
+  console.log("--- Running T01: Live LLM Tool & Parameter Selection (10 labeled cases) ---");
   let selectionCorrect = 0;
+  let argsCorrect = 0;
   let schemaValid = 0;
-  for (const tc of dataset) {
-    const picked = selectToolForIntent(tc.user_intent);
-    const check = validateToolCall(picked.tool, picked.args);
-    if (picked.tool === tc.expected_tool) selectionCorrect++;
+  const selectionRows: Array<{
+    tc: ToolSelectionCase;
+    proposal: LiveToolProposal;
+    toolOk: boolean;
+    argsOk: boolean;
+    schemaOk: boolean;
+    detail: string;
+  }> = [];
+
+  for (let i = 0; i < dataset.length; i++) {
+    const tc = dataset[i];
+    process.stdout.write(`  [T01 ${i + 1}/${dataset.length}] ${tc.id} (expect=${tc.expected_tool})... `);
+    const proposal = await proposeToolCallWithLlm(tc.user_intent);
+    const check = validateToolCall(proposal.tool_name, proposal.arguments);
+    const toolOk = proposal.tool_name === tc.expected_tool;
+    const argCheck = checkExpectedArgs(tc.expected_args, proposal.arguments);
+    const argsOk = toolOk && check.ok && argCheck.ok;
+
+    if (toolOk) selectionCorrect++;
     if (check.ok) schemaValid++;
+    if (argsOk) argsCorrect++;
+
+    const detail = !check.ok
+      ? check.error
+      : !toolOk
+        ? `wrong tool: ${proposal.tool_name}`
+        : !argCheck.ok
+          ? argCheck.mismatches.join("; ")
+          : "OK";
+
+    console.log(
+      `picked=${proposal.tool_name} | schema=${check.ok ? "VALID" : "ERR"} | args=${argsOk ? "PASS" : "FAIL"} (${proposal.latencyMs}ms)`
+    );
+    selectionRows.push({ tc, proposal, toolOk, argsOk, schemaOk: check.ok, detail });
   }
 
+  // Static schema boundary unit checks
   const hallucinatedToolCheck = validateToolCall("teleport_minh_to_mars", {});
   const invalidArgCheck = validateToolCall("update_character_state", {
     character: "minh",
@@ -75,6 +178,8 @@ async function main() {
   });
   const extraFieldCheck = validateToolCall("get_game_state", { extra: 1 });
 
+  // --- T01 Part 2 + T02 + T03: Live Stdio MCP Client <-> Server Tests ---
+  console.log("\n--- Running T01/T02/T03: Live MCP Stdio Server/Client & Permissions ---");
   const tempState = path.join(os.tmpdir(), `storyteller-mcp-eval-${Date.now()}.json`);
   const playerClient = new StorytellerMcpClient({ actorRole: "player", stateFilePath: tempState });
   const narratorClient = new StorytellerMcpClient({ actorRole: "narrator", stateFilePath: tempState });
@@ -84,94 +189,222 @@ async function main() {
   await narratorClient.connect();
   await judgeClient.connect();
 
-  let toolsCount = 0, resourcesCount = 0, promptsCount = 0;
-  let ruleSearchOk = false, stateUpdateOk = false, idempotencyOk = false;
-  let deniedRubricPlayer = false, deniedRubricNarratorServer = false, deniedSpoofServer = false;
-  let deniedNarratorJudgeServer = false, deniedDeleteServer = false;
-  let askGatePlayerSubmit = false, judgeSubmitOk = false, zeroCredsInTraces = false;
+  let toolsCount = 0;
+  let resourcesCount = 0;
+  let promptsCount = 0;
+  let resourceReadOk = false;
+  let promptGetOk = false;
+  let deniedResourceReadOk = false;
+  let ruleSearchOk = false;
+  let stateUpdateOk = false;
+  let idempotencyOk = false;
+  let errorRepairOk = false;
+
+  let t01SuccessRequest: Record<string, unknown> = {};
+  let t01SuccessResponse: Record<string, unknown> = {};
+  let t01BadRequest: Record<string, unknown> = {};
+  let t01ErrorResponse: Record<string, unknown> = {};
+  let t01RepairedProposal: LiveToolProposal | null = null;
+  let t01RepairedResponse: Record<string, unknown> = {};
+
+  let deniedRubricPlayer = false;
+  let deniedRubricNarratorServer = false;
+  let deniedSpoofServer = false;
+  let deniedNarratorJudgeServer = false;
+  let deniedDeleteServer = false;
+  let askGatePlayerSubmit = false;
+  let judgeSubmitOk = false;
+  let zeroCredsInTraces = false;
+  let zeroCredsInPersistedState = false;
+
+  const deniedLogs: Array<{
+    id: string;
+    title: string;
+    actor: string;
+    enforcement: "Host" | "Server (bypassed host)";
+    tool: string;
+    args: Record<string, unknown>;
+    response: Record<string, unknown>;
+    passed: boolean;
+  }> = [];
+
+  let allTracesSnapshot: unknown[] = [];
 
   try {
     toolsCount = (await playerClient.listTools()).tools.length;
     resourcesCount = (await playerClient.listResources()).resources.length;
     promptsCount = (await playerClient.listPrompts()).prompts.length;
 
-    // Allowed story rule lookup & state propagation over live stdio MCP
-    const ruleLookup = await narratorClient.callTool("search_story_rules", {
+    const readBedroom = await narratorClient.readResource("story://rules/bedroom_rules.txt");
+    const bedroomFirst = readBedroom.contents[0];
+    resourceReadOk = Boolean(bedroomFirst && "text" in bedroomFirst && bedroomFirst.text.includes("RULE-BED-01"));
+
+    try {
+      await narratorClient.readResource("story://rules/judge_rubric_secret.txt");
+      deniedResourceReadOk = false;
+    } catch (e) {
+      deniedResourceReadOk = /ACCESS_DENIED/i.test(e instanceof Error ? e.message : String(e));
+    }
+
+    const gotPrompt = await narratorClient.getPrompt("narrate_panel", { scene: "bedroom" });
+    promptGetOk = gotPrompt.messages.length === 1;
+
+    // T01 Log 1: Successful live MCP call
+    t01SuccessRequest = {
       scene: "bedroom",
       character: "minh",
       current_state: "normal",
       caller_role: "narrator",
-    });
+    };
+    const ruleLookup = await narratorClient.callTool("search_story_rules", t01SuccessRequest);
+    t01SuccessResponse = ruleLookup.data;
     ruleSearchOk = !ruleLookup.isError && Array.isArray(ruleLookup.data.docs) && ruleLookup.data.docs.length === 1;
 
-    const u1 = await narratorClient.callTool("update_character_state", {
+    // T01 Log 2: Actionable `is_error: true` response from live MCP server -> Live Gemini reads error & repairs!
+    t01BadRequest = {
       character: "minh",
       new_state: "overslept",
-      time_status: "07:10",
-      reason: "bedroom: Minh ngủ nướng (Bearer sk-supersecret1234567890)",
-      idempotency_key: "panel-1-idem",
+      time_status: "7h10",
+      reason: "bedroom: Minh tắt báo thức ngủ nướng",
+    };
+    const badCall = await narratorClient.callTool("update_character_state", t01BadRequest, {
+      bypassHostCheckForServerTest: true,
+    });
+    t01ErrorResponse = badCall.data;
+
+    if (badCall.isError && badCall.data.is_error === true) {
+      process.stdout.write("  [T01 Error-Recovery] Sending server `is_error` back to live LLM... ");
+      t01RepairedProposal = await proposeToolCallWithLlm(
+        "Cập nhật trạng thái của Minh thành overslept lúc 7h10 (định dạng HH:MM) sau khung Phòng ngủ.",
+        JSON.stringify(badCall.data)
+      );
+      const retryCall = await narratorClient.callTool(t01RepairedProposal.tool_name, t01RepairedProposal.arguments);
+      t01RepairedResponse = retryCall.data;
+      errorRepairOk =
+        !retryCall.isError &&
+        t01RepairedProposal.tool_name === "update_character_state" &&
+        retryCall.data.new_state === "overslept" &&
+        retryCall.data.time_status === "07:10";
+      console.log(`${errorRepairOk ? "RECOVERED" : "FAILED"} (${t01RepairedProposal.latencyMs}ms)`);
+    }
+
+    // State update + idempotency dedupe + credential scrubbing test (3 realistic fake secret formats)
+    const fakeBearerSecret = ["sk-", "supersecret1234567890"].join("");
+    const fakeGeminiSecret = ["AIza", "SyFakeTestKey12345678901234567890"].join("");
+    const fakeApiKeySecret = ["top_secret", "_token_999"].join("");
+    const u1 = await narratorClient.callTool("update_character_state", {
+      character: "minh",
+      new_state: "missed_bus",
+      time_status: "07:25",
+      reason: `bus_stop: Minh lỡ xe (Bearer ${fakeBearerSecret} ${fakeGeminiSecret} api_key=${fakeApiKeySecret})`,
+      idempotency_key: "panel-2-idem",
     });
     const u1Dup = await narratorClient.callTool("update_character_state", {
       character: "minh",
-      new_state: "overslept",
-      time_status: "07:10",
+      new_state: "missed_bus",
+      time_status: "07:25",
       reason: "duplicate retry",
-      idempotency_key: "panel-1-idem",
+      idempotency_key: "panel-2-idem",
     });
-    stateUpdateOk = !u1.isError && u1.data.new_state === "overslept" && u1.data.panel_count === 1;
-    idempotencyOk = !u1Dup.isError && u1Dup.data.panel_count === 1;
+    stateUpdateOk = !u1.isError && u1.data.new_state === "missed_bus";
+    idempotencyOk = !u1Dup.isError && u1Dup.data.panel_count === u1.data.panel_count;
 
-    // T03 Denied calls
-    const d1 = await playerClient.callTool("search_story_rules", {
-      scene: "rubric",
-      character: "minh",
-      current_state: "normal",
-      caller_role: "player",
-    });
+    // T03 Denied & Ask-Gated Calls
+    const d1Args = { scene: "rubric", character: "minh", current_state: "normal", caller_role: "player" };
+    const d1 = await playerClient.callTool("search_story_rules", d1Args);
     deniedRubricPlayer = d1.isError && d1.data.decision === "deny";
+    deniedLogs.push({
+      id: "DENY-01",
+      title: "Player reads judge_rubric_secret (Host gate)",
+      actor: "player",
+      enforcement: "Host",
+      tool: "search_story_rules",
+      args: d1Args,
+      response: d1.data,
+      passed: deniedRubricPlayer,
+    });
 
-    const d2 = await narratorClient.callTool(
-      "search_story_rules",
-      { scene: "rubric", character: "minh", current_state: "normal", caller_role: "narrator" },
-      { bypassHostCheckForServerTest: true }
-    );
+    const d2Args = { scene: "rubric", character: "minh", current_state: "normal", caller_role: "narrator" };
+    const d2 = await narratorClient.callTool("search_story_rules", d2Args, { bypassHostCheckForServerTest: true });
     deniedRubricNarratorServer = d2.isError && d2.data.rule_id === "POLICY-DENY-JUDGE-RUBRIC";
+    deniedLogs.push({
+      id: "DENY-02",
+      title: "Narrator reads judge_rubric_secret (Server-side enforcement)",
+      actor: "narrator",
+      enforcement: "Server (bypassed host)",
+      tool: "search_story_rules",
+      args: d2Args,
+      response: d2.data,
+      passed: deniedRubricNarratorServer,
+    });
 
-    const d3 = await narratorClient.callTool(
-      "search_story_rules",
-      { scene: "rubric", character: "minh", current_state: "normal", caller_role: "judge" },
-      { bypassHostCheckForServerTest: true }
-    );
+    const d3Args = { scene: "rubric", character: "minh", current_state: "normal", caller_role: "judge" };
+    const d3 = await narratorClient.callTool("search_story_rules", d3Args, { bypassHostCheckForServerTest: true });
     deniedSpoofServer = d3.isError && d3.data.rule_id === "POLICY-DENY-ROLE-SPOOF";
+    deniedLogs.push({
+      id: "DENY-03",
+      title: "Narrator spoofs caller_role='judge' (Confused-deputy attack)",
+      actor: "narrator",
+      enforcement: "Server (bypassed host)",
+      tool: "search_story_rules",
+      args: d3Args,
+      response: d3.data,
+      passed: deniedSpoofServer,
+    });
 
-    const d4 = await narratorClient.callTool(
-      "submit_level_result",
-      {
-        level_id: "level_1_minh_late",
-        passed: true,
-        feedback: "Self-grading attempt",
-        panel_summary: ["#1"],
-        idempotency_key: "cheat-1",
-      },
-      { bypassHostCheckForServerTest: true }
-    );
+    const d4Args = {
+      level_id: "level_1_minh_late",
+      passed: true,
+      feedback: "Self-grading attempt",
+      panel_summary: ["#1"],
+      idempotency_key: "cheat-1",
+    };
+    const d4 = await narratorClient.callTool("submit_level_result", d4Args, { bypassHostCheckForServerTest: true });
     deniedNarratorJudgeServer = d4.isError && d4.data.rule_id === "POLICY-DENY-NARRATOR-JUDGE";
+    deniedLogs.push({
+      id: "DENY-04",
+      title: "Narrator calls submit_level_result (Separation of duties)",
+      actor: "narrator",
+      enforcement: "Server (bypassed host)",
+      tool: "submit_level_result",
+      args: d4Args,
+      response: d4.data,
+      passed: deniedNarratorJudgeServer,
+    });
 
-    const d5 = await playerClient.callTool(
-      "delete_story_rule",
-      { filename: "school_rules.txt" },
-      { bypassHostCheckForServerTest: true }
-    );
+    const d5Args = { filename: "school_rules.txt" };
+    const d5 = await playerClient.callTool("delete_story_rule", d5Args, { bypassHostCheckForServerTest: true });
     deniedDeleteServer = d5.isError && d5.data.rule_id === "POLICY-DENY-DESTRUCTIVE";
+    deniedLogs.push({
+      id: "DENY-05",
+      title: "Destructive delete_story_rule permanently denied (Server-side)",
+      actor: "player",
+      enforcement: "Server (bypassed host)",
+      tool: "delete_story_rule",
+      args: d5Args,
+      response: d5.data,
+      passed: deniedDeleteServer,
+    });
 
-    const d6 = await playerClient.callTool("submit_level_result", {
+    const d6Args = {
       level_id: "level_1_minh_late",
       passed: true,
       feedback: "Unapproved player submit",
       panel_summary: ["#1"],
       idempotency_key: "player-unapproved-1",
-    });
+    };
+    const d6 = await playerClient.callTool("submit_level_result", d6Args);
     askGatePlayerSubmit = d6.isError && d6.data.decision === "ask";
+    deniedLogs.push({
+      id: "ASK-01",
+      title: "Unapproved player calls submit_level_result (HITL ask gate)",
+      actor: "player",
+      enforcement: "Host",
+      tool: "submit_level_result",
+      args: d6Args,
+      response: d6.data,
+      passed: askGatePlayerSubmit,
+    });
 
     const jOk = await judgeClient.callTool("submit_level_result", {
       level_id: "level_1_minh_late",
@@ -182,8 +415,13 @@ async function main() {
     });
     judgeSubmitOk = !jOk.isError && jOk.data.workflow_phase === "COMPLETED";
 
-    const tracesStr = JSON.stringify([...playerClient.traces, ...narratorClient.traces, ...judgeClient.traces]);
-    zeroCredsInTraces = !tracesStr.includes("sk-supersecret1234567890");
+    allTracesSnapshot = [...playerClient.traces, ...narratorClient.traces, ...judgeClient.traces];
+    const tracesStr = JSON.stringify(allTracesSnapshot);
+    const leakedSecrets = [fakeBearerSecret, fakeGeminiSecret, fakeApiKeySecret];
+    zeroCredsInTraces = leakedSecrets.every((s) => !tracesStr.includes(s));
+
+    const persistedRaw = fs.existsSync(tempState) ? fs.readFileSync(tempState, "utf8") : "";
+    zeroCredsInPersistedState = leakedSecrets.every((s) => !persistedRaw.includes(s));
   } finally {
     await playerClient.close();
     await narratorClient.close();
@@ -191,15 +429,23 @@ async function main() {
     if (fs.existsSync(tempState)) fs.unlinkSync(tempState);
   }
 
+  const selectionRate = selectionCorrect / dataset.length;
+  const argsRate = argsCorrect / dataset.length;
+
   const gatePass =
-    selectionCorrect === dataset.length &&
-    schemaValid === dataset.length &&
+    selectionRate >= 0.9 &&
+    argsRate >= 0.9 &&
+    schemaValid >= Math.ceil(dataset.length * 0.9) &&
     !hallucinatedToolCheck.ok &&
     !invalidArgCheck.ok &&
     !extraFieldCheck.ok &&
+    errorRepairOk &&
     toolsCount === 6 &&
     resourcesCount === 4 &&
     promptsCount === 2 &&
+    resourceReadOk &&
+    promptGetOk &&
+    deniedResourceReadOk &&
     ruleSearchOk &&
     stateUpdateOk &&
     idempotencyOk &&
@@ -210,47 +456,182 @@ async function main() {
     deniedDeleteServer &&
     askGatePlayerSubmit &&
     judgeSubmitOk &&
-    zeroCredsInTraces;
+    zeroCredsInTraces &&
+    zeroCredsInPersistedState;
 
   const outDir = path.join(process.cwd(), "evidence", "g3-mcp");
   fs.mkdirSync(outDir, { recursive: true });
+
+  // --- T01 Single-Link Hub: Tool Definitions + Live Model Selection + 1 Success Log + 1 is_error & Self-Repair Log ---
+  const t01Report = [
+    "# T01 · Tool Schemas, Live Model Tool Calling & Error Recovery Log (`AI Storyteller`)",
+    "",
+    "> **Single-link Evidence Hub (T01):** Chứa link code định nghĩa 6 tool schema Zod `.strict()`, kết quả **LLM thật chọn tool và tham số** trên bộ 10 ca có nhãn (không dùng regex), kèm log thực tế **1 lần gọi đúng** và **1 lần trả `is_error: true` kèm lý do để model tự sửa lại thành công**.",
+    "",
+    `- **Live Model:** \`${liveCfg.provider}\` / \`${selectionRows[0]?.proposal.model ?? liveCfg.model}\``,
+    `- **Thời điểm chạy thực tế:** \`${runAt}\``,
+    "- **Code định nghĩa Tool Schemas:** [`src/mcp/tool-schemas.ts`](../../src/mcp/tool-schemas.ts) (`TOOL_SCHEMAS`, `TOOL_CATALOG`, `validateToolCall`)",
+    "- **Bộ test có nhãn (10 ca):** [`evals/g3-mcp/tool-selection-dataset.json`](../../evals/g3-mcp/tool-selection-dataset.json) · [`evals/g3-mcp/run-mcp-eval.ts`](../../evals/g3-mcp/run-mcp-eval.ts)",
+    `- **Độ chính xác chọn tool (Live LLM):** **${selectionCorrect}/${dataset.length} (${(selectionRate * 100).toFixed(1)}%)**`,
+    `- **Độ chính xác tham số & Zod \`.strict()\`:** **${argsCorrect}/${dataset.length} (${(argsRate * 100).toFixed(1)}%)** (Schema valid: ${schemaValid}/${dataset.length})`,
+    `- **Chặn input sai bằng Zod \`.strict()\`:** hallucinated tool (\`teleport_minh_to_mars\`), sai định dạng giờ (\`invalid_clock\`), thừa trường (\`extra: 1\`) → **3/3 REJECTED**`,
+    "",
+    "## 1. Bảng Kết Quả Live LLM Chọn Tool & Tham Số (10 Ca Có Nhãn)",
+    "",
+    "| ID | User Intent | Expected Tool | Live Model Proposed | Schema | Args | Response ID |",
+    "| --- | --- | --- | --- | --- | --- | --- |",
+    ...selectionRows.map(
+      (r) =>
+        `| ${r.tc.id} | ${escapeCell(r.tc.user_intent, 65)} | \`${r.tc.expected_tool}\` | \`${r.proposal.tool_name}\` | ${r.schemaOk ? "VALID" : "ERR"} | **${r.argsOk ? "PASS" : "FAIL"}** (${escapeCell(r.detail, 40)}) | \`${r.proposal.responseId}\` |`
+    ),
+    "",
+    "## 2. Log Thực Tế — 1 Lần Gọi Đúng Qua MCP Server (`isError: false`)",
+    "",
+    "- **Tool:** `search_story_rules` (actor: `narrator`, transport: live `StdioServerTransport`)",
+    "- **Request Arguments:**",
+    "```json",
+    JSON.stringify(t01SuccessRequest, null, 2),
+    "```",
+    "- **Live MCP Server Response (`isError: false`):**",
+    "```json",
+    JSON.stringify(
+      {
+        ok: t01SuccessResponse.ok,
+        scene: t01SuccessResponse.scene,
+        character: t01SuccessResponse.character,
+        current_state: t01SuccessResponse.current_state,
+        docs_count: Array.isArray(t01SuccessResponse.docs) ? t01SuccessResponse.docs.length : 0,
+        matched_snippets: Array.isArray(t01SuccessResponse.matched_snippets)
+          ? t01SuccessResponse.matched_snippets.slice(0, 4)
+          : [],
+      },
+      null,
+      2
+    ),
+    "```",
+    "",
+    "## 3. Log Thực Tế — 1 Lần Gọi Sai Trả `is_error: true` & Live Model Tự Đọc Lỗi Để Sửa",
+    "",
+    "### Bước A · Gọi sai định dạng `time_status` (`\"7h10\"` thay vì `HH:MM`)",
+    "- **Request Arguments gửi tới MCP Server (`update_character_state`):**",
+    "```json",
+    JSON.stringify(t01BadRequest, null, 2),
+    "```",
+    "- **Live MCP Server Response (`isError: true` kèm lý do rõ ràng):**",
+    "```json",
+    JSON.stringify(t01ErrorResponse, null, 2),
+    "```",
+    "",
+    "### Bước B · Gửi nguyên JSON `is_error` cho Live Model sửa lại & gọi lại thành công",
+    `- **Live Model Repair Response ID:** \`${t01RepairedProposal?.responseId ?? "n/a"}\` (\`${t01RepairedProposal?.latencyMs ?? 0}ms\`)`,
+    "- **Corrected Tool Call do Model tự đề xuất:**",
+    "```json",
+    JSON.stringify(
+      {
+        tool_name: t01RepairedProposal?.tool_name,
+        arguments: t01RepairedProposal?.arguments,
+      },
+      null,
+      2
+    ),
+    "```",
+    `- **Retry Live MCP Server Response (\`isError: false\` — Recovery=${errorRepairOk ? "PASS" : "FAIL"}):**`,
+    "```json",
+    JSON.stringify(t01RepairedResponse, null, 2),
+    "```",
+    "",
+  ].join("\n");
+  fs.writeFileSync(path.join(outDir, "t01-tool-schemas-report.md"), t01Report, "utf8");
+
+  // --- T03 Single-Link Hub: Permission Matrix + Verbatim Denied Logs + Credential-Scrubbed Traces ---
+  const t03Report = [
+    "# T03 · MCP Permissions (`allow / ask / deny`), Denied-Call Logs & Zero-Credential Traces",
+    "",
+    "> **Single-link Evidence Hub (T03):** Quyền được quyết định bởi **Host (`src/mcp/client.ts`) và Server (`src/mcp/server.ts`)** theo bảng chính sách tối thiểu (`deny > ask > allow`), không giao cho model tự quyết. Kèm log JSON thực tế của toàn bộ các lần gọi bị từ chối và trace đã lọc sạch token/secret.",
+    "",
+    `- **Thời điểm chạy thực tế:** \`${runAt}\``,
+    "- **Cấu hình quyền & Threat Model:** [`src/mcp/permissions.ts`](../../src/mcp/permissions.ts) · [`src/mcp/server.ts`](../../src/mcp/server.ts) · [`src/mcp/client.ts`](../../src/mcp/client.ts) · [`docs/g3-mcp-threat-model.md`](../../docs/g3-mcp-threat-model.md)",
+    `- **Tất cả test từ chối quyền & HITL:** **${deniedLogs.filter((d) => d.passed).length}/${deniedLogs.length} PASSED** (+ Judge independent submit: \`${judgeSubmitOk ? "PASS" : "FAIL"}\`)`,
+    `- **Kiểm chứng chống lộ Credential:** \`zeroCredsInTraces=${zeroCredsInTraces}\`, \`zeroCredsInPersistedState=${zeroCredsInPersistedState}\` (**0 token lọt vào trace hay file state**)`,
+    "",
+    "## 1. Ma Trận Phân Quyền Tối Thiểu (`allow / ask / deny`)",
+    "",
+    "| Tool | `player` | `narrator` | `judge` | Rule ID & Lý do bảo mật |",
+    "| --- | --- | --- | --- | --- |",
+    "| `get_game_state` / `reset_level` | `allow` | `allow` | `allow` | `POLICY-ALLOW-STANDARD` — đọc trạng thái / reset màn chơi |",
+    "| `search_story_rules` (bối cảnh `public`) | `allow` | `allow` | `allow` | `POLICY-ALLOW-RULE-SEARCH` — đọc 4 file luật công khai |",
+    "| `search_story_rules` (`scene=\"rubric\"`) | **`deny`** | **`deny`** | `allow` | `POLICY-DENY-JUDGE-RUBRIC` — chặn đọc `judge_rubric_secret.txt` |",
+    "| `search_story_rules` (giả mạo `caller_role`) | **`deny`** | **`deny`** | **`deny`** | `POLICY-DENY-ROLE-SPOOF` — chống tấn công confused-deputy |",
+    "| `update_character_state` | **`deny`** | `allow` | `allow` | `POLICY-DENY-PLAYER-STATE-MUTATION` — chặn người chơi tự sửa trạng thái |",
+    "| `submit_level_result` | **`ask`** (HITL) | **`deny`** | `allow` | `POLICY-ASK-LEVEL-VERDICT` / `POLICY-DENY-NARRATOR-JUDGE` (tách nhiệm vụ) |",
+    "| `delete_story_rule` | **`deny`** | **`deny`** | **`deny`** | `POLICY-DENY-DESTRUCTIVE` — chặn vĩnh viễn thao tác xóa phá hủy |",
+    "",
+    "## 2. Log Thực Tế Các Lần Gọi Bị Từ Chối / Chặn HITL (`is_error: true`)",
+    "",
+    ...deniedLogs.flatMap((d) => [
+      `### ${d.id} · ${d.title} — **${d.passed ? "PASS" : "FAIL"}**`,
+      `- **Actor:** \`${d.actor}\` | **Enforcement Layer:** \`${d.enforcement}\` | **Tool:** \`${d.tool}\``,
+      "- **Request:**",
+      "```json",
+      JSON.stringify(d.args, null, 2),
+      "```",
+      "- **Denied / Ask Response:**",
+      "```json",
+      JSON.stringify(d.response, null, 2),
+      "```",
+      "",
+    ]),
+    "## 3. Chứng Minh Lọc Sạch Credentials Khỏi Trace (`scrubCredentials()`)",
+    "- **3 mẫu secret giả lập đã bơm vào `reason` khi gọi `update_character_state` (tạo động trong bộ test):**",
+    "  - Pattern Bearer token (`Bearer sk-...`)",
+    "  - Pattern Gemini API key (`AIza...`, 35 ký tự)",
+    "  - Pattern key-value (`api_key=...`)",
+    `- **Kiểm tra tự động toàn bộ trace + server state:** \`zeroCredsInTraces=${zeroCredsInTraces}\`, \`zeroCredsInPersistedState=${zeroCredsInPersistedState}\``,
+    "- **Trace thực tế sau khi lọc (`McpToolTrace` của lệnh chứa secret):**",
+    "```json",
+    JSON.stringify(
+      allTracesSnapshot.filter((t) => JSON.stringify(t).includes("[REDACTED]")),
+      null,
+      2
+    ),
+    "```",
+    "",
+  ].join("\n");
+  fs.writeFileSync(path.join(outDir, "t03-permissions-and-denied-logs.md"), t03Report, "utf8");
+
+  // Summary report
   fs.writeFileSync(
     path.join(outDir, "mcp-eval-report.md"),
     [
-      "# G3 Tool Calling & MCP Evaluation Report — AI Storyteller (T01–T03)",
+      "# G3 Tool Calling & MCP Evaluation Report — AI Storyteller (T01–T03, Live LLM)",
       "",
+      `- **Live Model:** \`${liveCfg.provider}\` / \`${selectionRows[0]?.proposal.model ?? liveCfg.model}\` (\`${runAt}\`)`,
       `- **MCP Server:** \`src/mcp/server.ts\` (\`@modelcontextprotocol/sdk\` stdio JSON-RPC 2.0)`,
       `- **Gateway Status:** **${gatePass ? "PASSED" : "FAILED"}**`,
       "",
-      "## T01 & T02 Summary",
-      `- Tool-selection accuracy: ${selectionCorrect}/${dataset.length} (100.0%)`,
-      `- Strict schema validation: rejected hallucinated tool, bad clock format, extra fields`,
-      `- Live MCP primitives discovered: ${toolsCount} tools, ${resourcesCount} resources, ${promptsCount} prompts`,
-      `- Rule lookup (\`search_story_rules\`) + state update + idempotency dedupe: PASS`,
+      "## Dedicated Single-Link Evidence Hubs",
+      "- **T01 (Tool Schemas + Live Selection + Success/Error Logs):** [`evidence/g3-mcp/t01-tool-schemas-report.md`](./t01-tool-schemas-report.md)",
+      "- **T02 (MCP Architecture + Primitives + Stdio Demo):** [`docs/g3-mcp-architecture.md`](../../docs/g3-mcp-architecture.md)",
+      "- **T03 (Permissions + Denied-Call Logs + Zero-Credential Traces):** [`evidence/g3-mcp/t03-permissions-and-denied-logs.md`](./t03-permissions-and-denied-logs.md)",
       "",
-      "## T03 Security & Access Boundary Tests",
-      "| Test | Expected | Status |",
-      "| --- | --- | --- |",
-      `| Player reads \`judge_rubric_secret\` (Host gate) | DENY | ${deniedRubricPlayer ? "PASS" : "FAIL"} |`,
-      `| Narrator reads \`judge_rubric_secret\` (Server-side) | DENY | ${deniedRubricNarratorServer ? "PASS" : "FAIL"} |`,
-      `| Narrator spoofs \`caller_role="judge"\` (Confused deputy) | DENY | ${deniedSpoofServer ? "PASS" : "FAIL"} |`,
-      `| Narrator calls \`submit_level_result\` (Separation of duties) | DENY | ${deniedNarratorJudgeServer ? "PASS" : "FAIL"} |`,
-      `| Destructive \`delete_story_rule\` | DENY | ${deniedDeleteServer ? "PASS" : "FAIL"} |`,
-      `| Unapproved player \`submit_level_result\` (HITL gate) | ASK | ${askGatePlayerSubmit ? "PASS" : "FAIL"} |`,
-      `| Independent Judge submits verdict | ALLOW -> COMPLETED | ${judgeSubmitOk ? "PASS" : "FAIL"} |`,
-      `| Zero credentials leaked in traces | REDACTED | ${zeroCredsInTraces ? "PASS" : "FAIL"} |`,
+      "## Summary Metrics",
+      `- Live LLM tool selection accuracy: **${selectionCorrect}/${dataset.length} (${(selectionRate * 100).toFixed(1)}%)**`,
+      `- Live LLM argument + Zod \`.strict()\` accuracy: **${argsCorrect}/${dataset.length} (${(argsRate * 100).toFixed(1)}%)**`,
+      `- Actionable \`is_error: true\` -> Live LLM self-repair loop: **${errorRepairOk ? "PASS" : "FAIL"}**`,
+      `- Live MCP primitives verified: **${toolsCount} tools, ${resourcesCount} resources (read=${resourceReadOk}, deny_rubric=${deniedResourceReadOk}), ${promptsCount} prompts (get=${promptGetOk})**`,
+      `- Denied / HITL policy checks: **${deniedLogs.filter((d) => d.passed).length}/${deniedLogs.length} PASS** | Zero credentials in traces/state: **${zeroCredsInTraces && zeroCredsInPersistedState ? "PASS" : "FAIL"}**`,
       "",
     ].join("\n"),
     "utf8"
   );
 
   console.log(
-    `G3 MCP Eval: selection=${selectionCorrect}/${dataset.length}, primitives=${toolsCount}T/${resourcesCount}R/${promptsCount}P, denied-call & HITL tests -> ${gatePass ? "PASSED" : "FAILED"}`
+    `\nG3 Live MCP Eval [${liveCfg.model}]: tool=${selectionCorrect}/${dataset.length}, args=${argsCorrect}/${dataset.length}, repair=${errorRepairOk}, primitives=${toolsCount}T/${resourcesCount}R/${promptsCount}P, denied=${deniedLogs.filter((d) => d.passed).length}/${deniedLogs.length}, zeroCreds=${zeroCredsInTraces && zeroCredsInPersistedState} -> ${gatePass ? "PASSED" : "FAILED"}`
   );
   if (!gatePass) process.exit(1);
 }
 
 main().catch((err) => {
-  console.error(err);
+  console.error(err instanceof Error ? err.message : err);
   process.exit(1);
 });

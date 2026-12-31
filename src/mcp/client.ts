@@ -65,8 +65,16 @@ export class StorytellerMcpClient {
     return this.client.listResources();
   }
 
+  async readResource(uri: string) {
+    return this.client.readResource({ uri });
+  }
+
   async listPrompts() {
     return this.client.listPrompts();
+  }
+
+  async getPrompt(name: string, args?: Record<string, string>) {
+    return this.client.getPrompt({ name, arguments: args });
   }
 
   async callTool(

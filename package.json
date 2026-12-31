@@ -6,6 +6,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "mcp:server": "tsx src/mcp/server.ts",
+    "demo:mcp": "tsx src/cli/mcp-demo.ts",
     "cli:narrator": "tsx src/cli/narrator-cli.ts",
     "demo:skill": "tsx src/cli/skill-demo.ts",
     "eval:g1": "tsx evals/g1-prompting/run-eval.ts && tsx evals/g1-prompting/run-injection-tests.ts",
