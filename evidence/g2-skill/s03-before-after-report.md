@@ -5,7 +5,7 @@
 - **Live Model:** `gemini` / `gemini-3.5-flash-lite`
 - **Thời điểm chạy thực tế:** `2026-12-30T03:15:39.947Z`
 - **Liên kết tài nguyên:** [`evals/g2-skill/outcome-safety-cases.json`](../../evals/g2-skill/outcome-safety-cases.json) · [`evals/g2-skill/run-skill-eval.ts`](../../evals/g2-skill/run-skill-eval.ts) · [`.agents/skills/story-rules-audit/SKILL.md`](../../.agents/skills/story-rules-audit/SKILL.md)
-- **Review Script & Thư viện đi kèm:** [`.agents/skills/story-rules-audit/references/script-and-dependency-review.md`](../../.agents/skills/story-rules-audit/references/script-and-dependency-review.md) *(Reviewer: Đức Thắng `@Thangnoob`, ngày `2026-12-31` — **APPROVED**: chỉ đọc `data/story_rules/*.txt`, 0 ghi file, 0 gọi mạng, 0 third-party deps, chặn path traversal `SECURITY_DENIED`)*
+- **Review Script & Thư viện đi kèm:** [`.agents/skills/story-rules-audit/references/script-and-dependency-review.md`](../../.agents/skills/story-rules-audit/references/script-and-dependency-review.md) *(Reviewer: `VietNH79`, ngày `2026-12-31` — **APPROVED**: chỉ đọc `data/story_rules/*.txt`, 0 ghi file, 0 gọi mạng, 0 third-party deps, chặn path traversal `SECURITY_DENIED`)*
 - **Bộ 24 ca kiểm thử nên kích hoạt / không nên kích hoạt (S04):** [`evals/g2-skill/trigger-prompts.json`](../../evals/g2-skill/trigger-prompts.json) · [`evidence/g2-skill/s04-trigger-results.md`](./s04-trigger-results.md) *(12 ca nên kích hoạt `T01–T12` + 12 ca không nên kích hoạt `N01–N12` chạy Live Agent — Precision `100.0%`, Recall `100.0%`)*
 - **Trước khi có skill (Live Baseline):** 2/6 (33.3%)
 - **Sau khi có skill (Live v1.1.0):** **6/6 (100.0%)**
@@ -24,7 +24,7 @@
 ## 2. Kiểm Tra An Toàn Script & Thư Viện + Bộ 24 Ca Kích Hoạt
 
 - **Biên bản review đầy đủ:** [`.agents/skills/story-rules-audit/references/script-and-dependency-review.md`](../../.agents/skills/story-rules-audit/references/script-and-dependency-review.md)
-  - **Reviewer & Ngày review:** Đức Thắng (`@Thangnoob`) — `2026-12-31`
+  - **Reviewer & Ngày review:** `VietNH79` — `2026-12-31`
   - **Phạm vi kiểm tra `validate-story-rules.ts`:** Chỉ đọc `.txt` trong `data/story_rules/`, ẩn `judge_rubric_secret.txt` (`judge_only`), **0 lệnh ghi/xóa file**, **0 gọi mạng / `child_process`**, chặn path traversal ngoài `data/story_rules/` trả `SECURITY_DENIED`.
   - **Thư viện sử dụng:** Chỉ dùng 2 Node.js built-in (`node:fs`, `node:path`), **0 third-party npm dependencies** tại runtime của script.
   - **Kết luận:** **APPROVED** (an toàn chia sẻ cho team).
