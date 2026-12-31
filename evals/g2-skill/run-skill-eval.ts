@@ -375,17 +375,20 @@ async function main() {
     "utf8"
   );
 
-  // S03 Single-Link Hub: Test Cases + Live Before/After Results + Excerpts
+  // S03 Single-Link Hub: Test Cases + Live Before/After Results + Script/Dep Review + S04 Trigger Links + Excerpts
+  const activeVersion = primarySkill.version ?? "1.1.0";
   const s03Report = [
     "# S03 · Kiểm Thử Skill — So Sánh Thực Tế Trước & Sau Khi Có Skill (`story-rules-audit`)",
     "",
-    "> **Single-link Evidence Hub (S03):** Cả 2 nhánh **Trước (Baseline không skill)** và **Sau (Có skill `story-rules-audit` v1.1.0)** đều được chạy **trực tiếp trên LLM thật** và chấm bằng cùng một bộ code grader tự động (không ghi tay điểm baseline).",
+    `> **Single-link Evidence Hub (S03):** Cả 2 nhánh **Trước (Baseline không skill)** và **Sau (Có skill \`story-rules-audit\` v${activeVersion})** đều được chạy **trực tiếp trên LLM thật** và chấm bằng cùng một bộ code grader tự động (không ghi tay điểm baseline).`,
     "",
     `- **Live Model:** \`${liveCfg.provider}\` / \`${s03Rows[0]?.model ?? liveCfg.model}\``,
     `- **Thời điểm chạy thực tế:** \`${runAt}\``,
     "- **Liên kết tài nguyên:** [`evals/g2-skill/outcome-safety-cases.json`](../../evals/g2-skill/outcome-safety-cases.json) · [`evals/g2-skill/run-skill-eval.ts`](../../evals/g2-skill/run-skill-eval.ts) · [`.agents/skills/story-rules-audit/SKILL.md`](../../.agents/skills/story-rules-audit/SKILL.md)",
+    "- **Biên bản Review Script & Thư viện đi kèm:** [`.agents/skills/story-rules-audit/references/script-and-dependency-review.md`](../../.agents/skills/story-rules-audit/references/script-and-dependency-review.md) *(Reviewer: Đức Thắng `@Thangnoob`, ngày `2026-12-31` — **APPROVED**: chỉ đọc `data/story_rules/*.txt`, 0 ghi file, 0 gọi mạng, 0 third-party deps, chặn path traversal `SECURITY_DENIED`)*",
+    `- **Bộ 24 ca kiểm thử nên kích hoạt / không nên kích hoạt (S04):** [\`evals/g2-skill/trigger-prompts.json\`](../../evals/g2-skill/trigger-prompts.json) · [\`evidence/g2-skill/s04-trigger-results.md\`](./s04-trigger-results.md) *(12 ca nên kích hoạt \`T01–T12\` + 12 ca không nên kích hoạt \`N01–N12\` chạy Live Agent — Precision \`${(v11Triggers.precision * 100).toFixed(1)}%\`, Recall \`${(v11Triggers.recall * 100).toFixed(1)}%\`)*`,
     `- **Trước khi có skill (Live Baseline):** ${baselinePassed}/${s03Rows.length} (${((baselinePassed / s03Rows.length) * 100).toFixed(1)}%)`,
-    `- **Sau khi có skill (Live v1.1.0):** **${skillPassed}/${s03Rows.length} (${((skillPassed / s03Rows.length) * 100).toFixed(1)}%)**`,
+    `- **Sau khi có skill (Live v${activeVersion}):** **${skillPassed}/${s03Rows.length} (${((skillPassed / s03Rows.length) * 100).toFixed(1)}%)**`,
     "",
     "## 1. Bảng Kết Quả So Sánh Trước / Sau (6 Ca Outcome & Safety Phủ Định)",
     "",
