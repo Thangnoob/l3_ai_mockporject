@@ -97,7 +97,10 @@ async function evaluateVersion(version: PromptVersion, cases: HoldoutCase[]) {
     const resp = await callLlm({
       systemPrompt: built.systemPrompt,
       userPrompt: built.userPrompt,
+      promptId: built.promptId,
       promptVersion: version,
+      templateHash: built.templateHash,
+      thinkingBudget: 0,
       scene: tc.scene,
       character: tc.character,
       currentState: tc.current_state,

@@ -525,7 +525,10 @@ async function defaultNarratorStep(params: {
     const llmRes = await callLlm({
       systemPrompt: built.systemPrompt,
       userPrompt: built.userPrompt,
+      promptId: built.promptId,
       promptVersion: "1.1.0",
+      templateHash: built.templateHash,
+      thinkingBudget: 0,
       scene: params.scene,
       character: params.character,
       currentState: params.currentState,

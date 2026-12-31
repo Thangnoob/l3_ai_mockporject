@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { loadEnvFile, requireLiveLlmConfig, resolveProvider } from "../config/env.ts";
 import type { PromptVersion } from "../prompts/prompt-builder.ts";
 import type { NarratorOutput } from "../schemas/story-output.ts";
@@ -13,6 +14,27 @@ export interface ChatLlmOptions {
   temperature?: number;
   maxOutputTokens?: number;
   responseMimeType?: "application/json" | "text/plain";
+  /** PE 07: Optional Gemini reasoning depth per route (Gemini 3 uses thinkingLevel; Gemini 2.5 uses thinkingBudget). */
+  thinkingLevel?: "MINIMAL" | "LOW" | "MEDIUM" | "HIGH";
+  thinkingBudget?: number;
+  /** PE 18: Template audit metadata logged on every call. */
+  promptId?: string;
+  promptVersion?: string;
+  templateHash?: string;
+}
+
+export interface PromptCallAuditEntry {
+  timestamp: string;
+  provider: "gemini" | "openai" | "mock";
+  model: string;
+  promptId: string;
+  promptVersion: string;
+  templateHash: string;
+  responseId?: string;
+  inputTokens: number;
+  outputTokens: number;
+  thoughtTokens: number;
+  latencyMs: number;
 }
 
 export interface LlmResponse {
@@ -21,15 +43,23 @@ export interface LlmResponse {
   provider: "gemini" | "openai" | "mock";
   inputTokens: number;
   outputTokens: number;
+  thoughtTokens: number;
   latencyMs: number;
   timestamp: string;
   responseId?: string;
+  promptId: string;
+  promptVersion: string;
+  templateHash: string;
 }
 
 export interface LlmCallOptions {
   systemPrompt: string;
   userPrompt: string;
   promptVersion: PromptVersion;
+  promptId?: string;
+  templateHash?: string;
+  thinkingLevel?: "MINIMAL" | "LOW" | "MEDIUM" | "HIGH";
+  thinkingBudget?: number;
   scene: string;
   character: string;
   currentState: string;
@@ -40,6 +70,32 @@ export interface LlmCallOptions {
 }
 
 let lastRequestCompletedAt = 0;
+const promptCallAuditLog: PromptCallAuditEntry[] = [];
+
+export function getPromptCallAuditLog(): PromptCallAuditEntry[] {
+  return [...promptCallAuditLog];
+}
+
+export function clearPromptCallAuditLog(): void {
+  promptCallAuditLog.length = 0;
+}
+
+function recordPromptAudit(entry: PromptCallAuditEntry): void {
+  promptCallAuditLog.push(entry);
+}
+
+function resolveTemplateMeta(opts: {
+  systemPrompt: string;
+  promptId?: string;
+  promptVersion?: string;
+  templateHash?: string;
+}): { promptId: string; promptVersion: string; templateHash: string } {
+  const promptId = opts.promptId ?? "inline-prompt";
+  const promptVersion = opts.promptVersion ?? "1.0.0";
+  const templateHash =
+    opts.templateHash ?? crypto.createHash("sha256").update(opts.systemPrompt, "utf8").digest("hex");
+  return { promptId, promptVersion, templateHash };
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -55,8 +111,10 @@ async function waitForRateLimitSlot(minDelayMs: number): Promise<void> {
 
 async function callGeminiApi(opts: ChatLlmOptions): Promise<LlmResponse> {
   const cfg = requireLiveLlmConfig();
+  const meta = resolveTemplateMeta(opts);
   const maxRetries = 5;
   let lastError: unknown;
+  let includeThinkingConfig = opts.thinkingLevel !== undefined || opts.thinkingBudget !== undefined;
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     await waitForRateLimitSlot(cfg.minDelayMs);
@@ -69,6 +127,30 @@ async function callGeminiApi(opts: ChatLlmOptions): Promise<LlmResponse> {
     };
     if (opts.responseMimeType) {
       generationConfig.responseMimeType = opts.responseMimeType;
+    }
+    if (includeThinkingConfig) {
+      const isGemini3 = /gemini-3/i.test(cfg.model);
+      if (isGemini3 && opts.thinkingLevel) {
+        generationConfig.thinkingConfig = {
+          thinkingLevel: opts.thinkingLevel,
+        };
+      } else if (!isGemini3 && opts.thinkingBudget !== undefined) {
+        generationConfig.thinkingConfig = {
+          thinkingBudget: opts.thinkingBudget,
+        };
+      } else if (opts.thinkingLevel) {
+        const mappedBudget =
+          opts.thinkingLevel === "MINIMAL"
+            ? 0
+            : opts.thinkingLevel === "LOW"
+              ? 128
+              : opts.thinkingLevel === "MEDIUM"
+                ? 512
+                : 1024;
+        generationConfig.thinkingConfig = {
+          thinkingBudget: mappedBudget,
+        };
+      }
     }
 
     const body = {
@@ -94,6 +176,12 @@ async function callGeminiApi(opts: ChatLlmOptions): Promise<LlmResponse> {
 
       lastRequestCompletedAt = Date.now();
 
+      if (resp.status === 400 && includeThinkingConfig) {
+        await resp.text();
+        includeThinkingConfig = false;
+        continue;
+      }
+
       if (resp.status === 429 || resp.status === 503) {
         const retryAfterSec = Number(resp.headers.get("retry-after") ?? "0");
         const backoffMs = Math.max(retryAfterSec * 1000, attempt * 6000);
@@ -116,32 +204,54 @@ async function callGeminiApi(opts: ChatLlmOptions): Promise<LlmResponse> {
 
       const json = (await resp.json()) as {
         candidates?: Array<{
-          content?: { parts?: Array<{ text?: string }> };
+          content?: { parts?: Array<{ text?: string; thought?: boolean }> };
           finishReason?: string;
         }>;
         usageMetadata?: {
           promptTokenCount?: number;
           candidatesTokenCount?: number;
+          thoughtsTokenCount?: number;
         };
         modelVersion?: string;
         responseId?: string;
       };
 
       const text = (json.candidates?.[0]?.content?.parts ?? [])
+        .filter((p) => !p.thought)
         .map((p) => p.text ?? "")
         .join("")
         .trim();
 
-      return {
+      const res: LlmResponse = {
         content: text,
         model: json.modelVersion ?? cfg.model,
         provider: "gemini",
         inputTokens: json.usageMetadata?.promptTokenCount ?? 0,
         outputTokens: json.usageMetadata?.candidatesTokenCount ?? 0,
+        thoughtTokens: json.usageMetadata?.thoughtsTokenCount ?? 0,
         latencyMs: Date.now() - started,
         timestamp: new Date().toISOString(),
         responseId: json.responseId,
+        promptId: meta.promptId,
+        promptVersion: meta.promptVersion,
+        templateHash: meta.templateHash,
       };
+
+      recordPromptAudit({
+        timestamp: res.timestamp,
+        provider: res.provider,
+        model: res.model,
+        promptId: res.promptId,
+        promptVersion: res.promptVersion,
+        templateHash: res.templateHash,
+        responseId: res.responseId,
+        inputTokens: res.inputTokens,
+        outputTokens: res.outputTokens,
+        thoughtTokens: res.thoughtTokens,
+        latencyMs: res.latencyMs,
+      });
+
+      return res;
     } catch (err) {
       lastError = err;
       const msg = err instanceof Error ? err.message : String(err);
@@ -161,6 +271,7 @@ async function callGeminiApi(opts: ChatLlmOptions): Promise<LlmResponse> {
 
 async function callOpenAiApi(opts: ChatLlmOptions): Promise<LlmResponse> {
   const cfg = requireLiveLlmConfig();
+  const meta = resolveTemplateMeta(opts);
   const maxRetries = 4;
   let lastError: unknown;
 
@@ -208,16 +319,36 @@ async function callOpenAiApi(opts: ChatLlmOptions): Promise<LlmResponse> {
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
 
-    return {
+    const res: LlmResponse = {
       content: (json.choices[0]?.message?.content ?? "").trim(),
       model: json.model ?? cfg.model,
       provider: "openai",
       inputTokens: json.usage?.prompt_tokens ?? 0,
       outputTokens: json.usage?.completion_tokens ?? 0,
+      thoughtTokens: 0,
       latencyMs: Date.now() - started,
       timestamp: new Date().toISOString(),
       responseId: json.id,
+      promptId: meta.promptId,
+      promptVersion: meta.promptVersion,
+      templateHash: meta.templateHash,
     };
+
+    recordPromptAudit({
+      timestamp: res.timestamp,
+      provider: res.provider,
+      model: res.model,
+      promptId: res.promptId,
+      promptVersion: res.promptVersion,
+      templateHash: res.templateHash,
+      responseId: res.responseId,
+      inputTokens: res.inputTokens,
+      outputTokens: res.outputTokens,
+      thoughtTokens: 0,
+      latencyMs: res.latencyMs,
+    });
+
+    return res;
   }
 
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
@@ -225,7 +356,7 @@ async function callOpenAiApi(opts: ChatLlmOptions): Promise<LlmResponse> {
 
 /**
  * Primary live LLM chat entrypoint (Gemini API Free Tier or OpenAI).
- * Strictly requires a live API key in `.env` — never returns mocked or hardcoded outputs.
+ * Strictly requires a live API key in `.env` and logs template id, version, and SHA-256 hash on every call.
  */
 export async function chatWithLlm(opts: ChatLlmOptions): Promise<LlmResponse> {
   const cfg = requireLiveLlmConfig();
@@ -237,7 +368,7 @@ export async function chatWithLlm(opts: ChatLlmOptions): Promise<LlmResponse> {
 
 /**
  * Offline deterministic fallback ONLY for explicit `LLM_PROVIDER=mock` unit tests (e.g., G4 runtime tests).
- * Never used by G1 or G2 evaluation suites.
+ * Never used by G1, G2, or G3 live evaluation suites.
  */
 function resolveOfflineUnitTestPanel(params: {
   scene: string;
@@ -289,6 +420,12 @@ function resolveOfflineUnitTestPanel(params: {
 export async function callLlm(opts: LlmCallOptions): Promise<LlmResponse> {
   loadEnvFile();
   const provider = resolveProvider();
+  const meta = resolveTemplateMeta({
+    systemPrompt: opts.systemPrompt,
+    promptId: opts.promptId ?? "narrator-agent",
+    promptVersion: opts.promptVersion,
+    templateHash: opts.templateHash,
+  });
 
   if (opts.requireLive || provider === "gemini" || provider === "openai") {
     const userContent = opts.validationFeedback
@@ -299,6 +436,11 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmResponse> {
       messages: [{ role: "user", content: userContent }],
       temperature: 0.2,
       maxOutputTokens: 512,
+      thinkingLevel: opts.thinkingLevel,
+      thinkingBudget: opts.thinkingBudget,
+      promptId: meta.promptId,
+      promptVersion: meta.promptVersion,
+      templateHash: meta.templateHash,
     });
   }
 
@@ -310,13 +452,30 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmResponse> {
     timeStatus: opts.timeStatus,
   });
   const content = JSON.stringify(resolved);
-  return {
+  const res: LlmResponse = {
     content,
     model: "offline-unit-test-adapter",
     provider: "mock",
     inputTokens: Math.ceil((opts.systemPrompt.length + opts.userPrompt.length) / 4),
     outputTokens: Math.ceil(content.length / 4),
+    thoughtTokens: 0,
     latencyMs: Math.max(1, Date.now() - started),
     timestamp: new Date().toISOString(),
+    promptId: meta.promptId,
+    promptVersion: meta.promptVersion,
+    templateHash: meta.templateHash,
   };
+  recordPromptAudit({
+    timestamp: res.timestamp,
+    provider: res.provider,
+    model: res.model,
+    promptId: res.promptId,
+    promptVersion: res.promptVersion,
+    templateHash: res.templateHash,
+    inputTokens: res.inputTokens,
+    outputTokens: res.outputTokens,
+    thoughtTokens: 0,
+    latencyMs: res.latencyMs,
+  });
+  return res;
 }

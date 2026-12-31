@@ -10,6 +10,7 @@
     "cli:narrator": "tsx src/cli/narrator-cli.ts",
     "demo:skill": "tsx src/cli/skill-demo.ts",
     "eval:g1": "tsx evals/g1-prompting/run-eval.ts && tsx evals/g1-prompting/run-injection-tests.ts",
+    "eval:pe": "tsx evals/g1-prompting/run-effort-sweep.ts",
     "eval:g2": "tsx evals/g2-skill/run-skill-eval.ts && tsx evals/g2-skill/run-s06-feedback-loop.ts",
     "eval:g3": "tsx evals/g3-mcp/run-mcp-eval.ts",
     "eval:g4": "tsx evals/g4-agent/run-agent-eval.ts",

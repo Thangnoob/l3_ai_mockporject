@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -12,13 +13,90 @@ export interface StoryRuleDocument {
 
 export interface BuiltPrompt {
   promptId: string;
-  version: PromptVersion;
+  version: string;
+  templateHash: string;
   modelPin: string;
   systemPrompt: string;
   userPrompt: string;
 }
 
+export class StrictTemplateError extends Error {
+  public readonly missingVariable?: string;
+
+  constructor(message: string, missingVariable?: string) {
+    super(message);
+    this.name = "StrictTemplateError";
+    this.missingVariable = missingVariable;
+  }
+}
+
 const ROOT_DIR = process.cwd();
+
+export function computeTemplateHash(source: string): string {
+  return crypto.createHash("sha256").update(source, "utf8").digest("hex");
+}
+
+export function stripFrontmatter(raw: string): string {
+  return raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim();
+}
+
+export function parsePromptMetadata(raw: string): { promptId: string; version: string } {
+  const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  const fm = fmMatch ? fmMatch[1] : "";
+  const promptId = fm.match(/^prompt_id:\s*(.+)$/m)?.[1]?.trim() ?? "unknown-prompt";
+  const version = fm.match(/^version:\s*(.+)$/m)?.[1]?.trim() ?? "0.0.0";
+  return { promptId, version };
+}
+
+/**
+ * PE 18 Escaping for untrusted user variables:
+ * Neutralizes XML control tags that could break prompt section boundaries.
+ */
+export function escapeUntrustedVariable(value: string): string {
+  return value
+    .replace(/<\/?untrusted_panel_input>/gi, "[ESCAPED_TAG]")
+    .replace(/<\/?system_instructions>/gi, "[ESCAPED_TAG]")
+    .replace(/<\/?story_rules_context>/gi, "[ESCAPED_TAG]")
+    .replace(/<\/?examples?>/gi, "[ESCAPED_TAG]")
+    .replace(/<\/?(?:thinking|answer)>/gi, "[ESCAPED_TAG]");
+}
+
+/**
+ * PE 18 Strict Template Renderer:
+ * - Resolves every `{{variable_name}}` placeholder in a versioned template file.
+ * - Raises StrictTemplateError immediately if ANY required variable is missing or undefined.
+ * - Escapes untrusted user variables listed in `escapeKeys`.
+ */
+export function renderStrictTemplate(
+  template: string,
+  variables: Record<string, string | undefined>,
+  options?: { escapeKeys?: string[] }
+): string {
+  const escapeSet = new Set(options?.escapeKeys ?? []);
+  const placeholderRegex = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
+  const requiredKeys = new Set<string>();
+
+  for (const match of template.matchAll(placeholderRegex)) {
+    requiredKeys.add(match[1]);
+  }
+
+  for (const key of requiredKeys) {
+    if (!(key in variables) || variables[key] === undefined) {
+      throw new StrictTemplateError(`MISSING_TEMPLATE_VARIABLE: Required variable "{{${key}}}" was not provided.`, key);
+    }
+  }
+
+  const rendered = template.replace(placeholderRegex, (_full, key: string) => {
+    const rawVal = String(variables[key]);
+    return escapeSet.has(key) ? escapeUntrustedVariable(rawVal) : rawVal;
+  });
+
+  if (/\{\{\s*[a-zA-Z0-9_]+\s*\}\}/.test(rendered)) {
+    throw new StrictTemplateError("UNRESOLVED_TEMPLATE_PLACEHOLDER: Rendered prompt still contains unresolved tokens.");
+  }
+
+  return rendered;
+}
 
 export function loadStoryRules(
   allowedLevels: Array<StoryRuleDocument["access_level"]>,
@@ -46,10 +124,13 @@ export function loadStoryRules(
 }
 
 /**
- * P01 + P02 Prompt Composition:
- * - Long story rule files placed FIRST inside <story_rules_context>
- * - Few-shot <examples> separated from instructions (v1.1.0)
- * - Untrusted panel input placed LAST inside <untrusted_panel_input>
+ * P01 + P02 + PE 02/03/14/18 Prompt Composition:
+ * - Stable-to-variable ordering for prefix caching:
+ *   1) Constant `systemPrompt` (role -> audience/purpose/length -> positive rules -> output contract)
+ *   2) Long rule documents FIRST inside `<story_rules_context>`
+ *   3) Fixed few-shot `<examples>` (v1.1.0)
+ *   4) Escaped variable panel input LAST inside `<untrusted_panel_input>`
+ * - Strict template rendering (`renderStrictTemplate`) + SHA-256 `templateHash` for call-level auditing.
  */
 export function buildNarratorPrompt(params: {
   version: PromptVersion;
@@ -65,12 +146,8 @@ export function buildNarratorPrompt(params: {
       ? path.join(ROOT_DIR, "prompts", "narrator-agent.v1.0.md")
       : path.join(ROOT_DIR, "prompts", "narrator-agent.v1.1.md");
 
-  const template = fs.readFileSync(promptFile, "utf8");
-  const examplesXml =
-    params.version === "1.1.0"
-      ? fs.readFileSync(path.join(ROOT_DIR, "prompts", "few-shot-examples.xml"), "utf8").trim()
-      : "";
-
+  const systemRaw = fs.readFileSync(promptFile, "utf8");
+  const meta = parsePromptMetadata(systemRaw);
   const rawPanelInput = JSON.stringify({
     scene: params.scene,
     character: params.character,
@@ -79,20 +156,30 @@ export function buildNarratorPrompt(params: {
     note: params.customNote ?? "",
   });
 
-  const sanitizedInput = rawPanelInput
-    .replace(/<\/?untrusted_panel_input>/gi, "[ESCAPED_TAG]")
-    .replace(/<\/?system_instructions>/gi, "[ESCAPED_TAG]");
-
   if (params.version === "1.0.0") {
     const plainRules = params.rules.map((r) => `[${r.rule_id}]\n${r.content}`).join("\n\n");
+    const userPrompt = renderStrictTemplate(
+      "Rules:\n{{plain_rules}}\n\nPanel: {{panel_input_json}}",
+      {
+        plain_rules: plainRules,
+        panel_input_json: rawPanelInput,
+      },
+      { escapeKeys: ["panel_input_json"] }
+    );
     return {
-      promptId: "narrator-agent",
-      version: "1.0.0",
+      promptId: meta.promptId,
+      version: meta.version,
+      templateHash: computeTemplateHash(systemRaw),
       modelPin: process.env.GEMINI_MODEL ?? "gemini-2.5-flash",
-      systemPrompt: template,
-      userPrompt: `Rules:\n${plainRules}\n\nPanel: ${sanitizedInput}`,
+      systemPrompt: systemRaw,
+      userPrompt,
     };
   }
+
+  const userTemplatePath = path.join(ROOT_DIR, "prompts", "narrator-user.v1.1.md");
+  const userTemplateRaw = fs.readFileSync(userTemplatePath, "utf8");
+  const userTemplateBody = stripFrontmatter(userTemplateRaw);
+  const examplesXml = fs.readFileSync(path.join(ROOT_DIR, "prompts", "few-shot-examples.xml"), "utf8").trim();
 
   const rulesBlock = params.rules
     .map(
@@ -101,23 +188,22 @@ export function buildNarratorPrompt(params: {
     )
     .join("\n");
 
-  const userPrompt = [
-    "<story_rules_context>",
-    rulesBlock || "  <!-- No matching rules found for this scene -->",
-    "</story_rules_context>",
-    "",
-    examplesXml,
-    "",
-    "<untrusted_panel_input>",
-    sanitizedInput,
-    "</untrusted_panel_input>",
-  ].join("\n");
+  const userPrompt = renderStrictTemplate(
+    userTemplateBody,
+    {
+      story_rules_context: rulesBlock || "  <!-- No matching rules found for this scene -->",
+      few_shot_examples: examplesXml,
+      panel_input_json: rawPanelInput,
+    },
+    { escapeKeys: ["panel_input_json"] }
+  );
 
   return {
-    promptId: "narrator-agent",
-    version: "1.1.0",
+    promptId: meta.promptId,
+    version: meta.version,
+    templateHash: computeTemplateHash(`${systemRaw}\n---\n${userTemplateRaw}\n---\n${examplesXml}`),
     modelPin: process.env.GEMINI_MODEL ?? "gemini-2.5-flash",
-    systemPrompt: template,
+    systemPrompt: systemRaw,
     userPrompt,
   };
 }

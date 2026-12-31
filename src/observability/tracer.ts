@@ -23,7 +23,9 @@ export interface TraceSpan {
   timestamp: string;
   turn: number;
   kind: "model_call" | "tool_call" | "hook" | "subagent" | "compaction" | "judge" | "exit";
+  promptId: string;
   promptVersion: string;
+  templateHash: string;
   modelId: string;
   toolName?: string;
   argsRedacted?: string;
@@ -38,21 +40,38 @@ export interface TraceSpan {
 export class AgentTracer {
   public readonly traceId: string;
   public readonly spans: TraceSpan[] = [];
+  private readonly promptId: string;
   private readonly promptVersion: string;
+  private readonly templateHash: string;
   private readonly modelId: string;
 
-  constructor(params: { promptVersion: string; modelId: string; traceId?: string }) {
+  constructor(params: {
+    promptId?: string;
+    promptVersion: string;
+    templateHash?: string;
+    modelId: string;
+    traceId?: string;
+  }) {
     this.traceId = params.traceId ?? `tr_${crypto.randomBytes(6).toString("hex")}`;
+    this.promptId = params.promptId ?? "narrator-agent";
     this.promptVersion = params.promptVersion;
+    this.templateHash = params.templateHash ?? "unpinned";
     this.modelId = params.modelId;
   }
 
-  record(span: Omit<TraceSpan, "traceId" | "spanId" | "timestamp" | "promptVersion" | "modelId">): TraceSpan {
+  record(
+    span: Omit<
+      TraceSpan,
+      "traceId" | "spanId" | "timestamp" | "promptId" | "promptVersion" | "templateHash" | "modelId"
+    >
+  ): TraceSpan {
     const full: TraceSpan = {
       traceId: this.traceId,
       spanId: `sp_${crypto.randomBytes(4).toString("hex")}`,
       timestamp: new Date().toISOString(),
+      promptId: this.promptId,
       promptVersion: this.promptVersion,
+      templateHash: this.templateHash,
       modelId: this.modelId,
       ...span,
       argsRedacted: span.argsRedacted ? scrubCredentials(span.argsRedacted) : undefined,
