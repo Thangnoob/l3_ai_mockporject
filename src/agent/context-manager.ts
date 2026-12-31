@@ -1,8 +1,18 @@
+export interface ToolResultBlock {
+  type: "tool_result";
+  tool_call_id: string;
+  tool_name: string;
+  is_error: boolean;
+  content: string;
+}
+
 export interface ContextMessage {
   role: "system" | "user" | "assistant" | "tool_result";
   content: string;
   turn: number;
   toolName?: string;
+  /** AG 03: All parallel tool_result blocks for a turn returned together in one next message, matched by tool_call_id. */
+  toolResults?: ToolResultBlock[];
   cleared?: boolean;
 }
 

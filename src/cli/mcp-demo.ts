@@ -64,6 +64,7 @@ async function main() {
       new_state: "overslept",
       time_status: "7h10",
       reason: "bad time format test",
+      idempotency_key: "demo-bad-clock-001",
     });
     console.log(
       `      • ERROR update_character_state(time_status="7h10") -> isError=${invalidCall.isError}, error=${String(invalidCall.data.error)}`

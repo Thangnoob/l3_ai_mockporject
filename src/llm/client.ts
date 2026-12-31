@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import { loadEnvFile, requireLiveLlmConfig, resolveProvider } from "../config/env.ts";
 import type { PromptVersion } from "../prompts/prompt-builder.ts";
 import type { NarratorOutput } from "../schemas/story-output.ts";
+import { buildProviderToolPayload, type RequestedToolChoice } from "../mcp/tool-choice-policy.ts";
+import type { ToolName } from "../mcp/tool-schemas.ts";
 
 export interface ChatMessage {
   role: "user" | "assistant";
@@ -17,6 +19,10 @@ export interface ChatLlmOptions {
   /** PE 07: Optional Gemini reasoning depth per route (Gemini 3 uses thinkingLevel; Gemini 2.5 uses thinkingBudget). */
   thinkingLevel?: "MINIMAL" | "LOW" | "MEDIUM" | "HIGH";
   thinkingBudget?: number;
+  /** PE 11: Native tool declarations with safe tool_choice ("auto" | "none") and strict schemas. */
+  allowedTools?: ToolName[];
+  toolChoice?: RequestedToolChoice;
+  strictToolUse?: boolean;
   /** PE 18: Template audit metadata logged on every call. */
   promptId?: string;
   promptVersion?: string;
@@ -39,6 +45,7 @@ export interface PromptCallAuditEntry {
 
 export interface LlmResponse {
   content: string;
+  functionCalls?: Array<{ id: string; name: string; args: Record<string, unknown> }>;
   model: string;
   provider: "gemini" | "openai" | "mock";
   inputTokens: number;
@@ -153,7 +160,7 @@ async function callGeminiApi(opts: ChatLlmOptions): Promise<LlmResponse> {
       }
     }
 
-    const body = {
+    const body: Record<string, unknown> = {
       system_instruction: {
         parts: [{ text: opts.systemPrompt }],
       },
@@ -163,6 +170,18 @@ async function callGeminiApi(opts: ChatLlmOptions): Promise<LlmResponse> {
       })),
       generationConfig,
     };
+
+    if (opts.allowedTools?.length) {
+      const builtTools = buildProviderToolPayload({
+        provider: "gemini",
+        model: cfg.model,
+        allowedTools: opts.allowedTools,
+        requestedChoice: opts.toolChoice ?? "auto",
+        strictToolUse: opts.strictToolUse ?? true,
+        thinkingEnabled: opts.thinkingLevel === "MEDIUM" || opts.thinkingLevel === "HIGH" || (opts.thinkingBudget ?? 0) > 0,
+      });
+      Object.assign(body, builtTools.payload);
+    }
 
     try {
       const resp = await fetch(url, {
@@ -204,7 +223,13 @@ async function callGeminiApi(opts: ChatLlmOptions): Promise<LlmResponse> {
 
       const json = (await resp.json()) as {
         candidates?: Array<{
-          content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+          content?: {
+            parts?: Array<{
+              text?: string;
+              thought?: boolean;
+              functionCall?: { name: string; args?: Record<string, unknown> };
+            }>;
+          };
           finishReason?: string;
         }>;
         usageMetadata?: {
@@ -216,14 +241,24 @@ async function callGeminiApi(opts: ChatLlmOptions): Promise<LlmResponse> {
         responseId?: string;
       };
 
-      const text = (json.candidates?.[0]?.content?.parts ?? [])
-        .filter((p) => !p.thought)
+      const parts = json.candidates?.[0]?.content?.parts ?? [];
+      const text = parts
+        .filter((p) => !p.thought && typeof p.text === "string")
         .map((p) => p.text ?? "")
         .join("")
         .trim();
 
+      const functionCalls = parts
+        .filter((p) => Boolean(p.functionCall))
+        .map((p, idx) => ({
+          id: `call_${json.responseId?.slice(0, 8) ?? "gem"}_${idx + 1}`,
+          name: p.functionCall!.name,
+          args: p.functionCall!.args ?? {},
+        }));
+
       const res: LlmResponse = {
         content: text,
+        functionCalls: functionCalls.length > 0 ? functionCalls : undefined,
         model: json.modelVersion ?? cfg.model,
         provider: "gemini",
         inputTokens: json.usageMetadata?.promptTokenCount ?? 0,

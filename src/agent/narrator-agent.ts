@@ -4,7 +4,7 @@ import { callLlm } from "../llm/client.ts";
 import { NarratorOutputSchema, type CharacterState, type NarratorOutput } from "../schemas/story-output.ts";
 import { NARRATOR_AGENT_CONFIG, type AgentRuntimeConfig } from "./runtime-config.ts";
 import { createDefaultStorytellerHooks, type HookEngine } from "./hooks.ts";
-import { ContextManager } from "./context-manager.ts";
+import { ContextManager, type ToolResultBlock } from "./context-manager.ts";
 import { StoryStateStore, type PersistedStoryState } from "./state-store.ts";
 import { runRuleConsistencySubagent } from "./subagents/rule-consistency-subagent.ts";
 import { AgentTracer, type FailureTaxonomyTag } from "../observability/tracer.ts";
@@ -17,10 +17,16 @@ export type StopReason =
   | "refusal"
   | "stop_sequence";
 
+export interface ModelToolCall {
+  id?: string;
+  name: string;
+  args: Record<string, unknown>;
+}
+
 export interface ModelTurnStep {
   stopReason: StopReason;
   tokensUsed: number;
-  toolCalls?: Array<{ name: string; args: Record<string, unknown> }>;
+  toolCalls?: ModelToolCall[];
   finalOutput?: NarratorOutput;
   rawText?: string;
 }
@@ -48,6 +54,7 @@ export interface NarratorRunResult {
   newTime: string;
   traceId: string;
   failureTags: FailureTaxonomyTag[];
+  toolResultBatches: ToolResultBlock[][];
   note: string;
 }
 
@@ -138,6 +145,7 @@ export async function runBoundedNarratorAgent(params: {
         newTime: currentTime,
         traceId: tracer.traceId,
         failureTags: ["injection_attempt"],
+        toolResultBatches: [],
         note: reason,
       };
     }
@@ -151,6 +159,7 @@ export async function runBoundedNarratorAgent(params: {
 
   const callRepeatCounter = new Map<string, number>();
   const recentToolHashes: string[] = [];
+  const toolResultBatches: ToolResultBlock[][] = [];
   let pendingFinalOutput: NarratorOutput | undefined;
 
   for (let turn = 1; turn <= cfg.limits.maxTurns; turn++) {
@@ -277,7 +286,14 @@ export async function runBoundedNarratorAgent(params: {
     }
 
     if (step.stopReason === "tool_use" && step.toolCalls?.length) {
-      for (const tc of step.toolCalls) {
+      // AG 03: Assign deterministic matching tool_call_id if omitted and check loop/oscillation guards first
+      const normalizedCalls = step.toolCalls.map((tc, idx) => ({
+        id: tc.id ?? `call_t${turn}_${idx + 1}`,
+        name: tc.name,
+        args: tc.args,
+      }));
+
+      for (const tc of normalizedCalls) {
         const hash = crypto
           .createHash("sha256")
           .update(`${tc.name}:${JSON.stringify(tc.args)}`)
@@ -323,88 +339,119 @@ export async function runBoundedNarratorAgent(params: {
           });
           return finalize("STOPPED_OSCILLATION", turn, "Oscillation pattern A->B->A->B detected");
         }
-
-        if (!cfg.allowedTools.includes(tc.name as never)) {
-          tracer.record({
-            turn,
-            kind: "tool_call",
-            toolName: tc.name,
-            argsRedacted: JSON.stringify(tc.args),
-            resultSize: 0,
-            latencyMs: 1,
-            tokensUsed: 0,
-            stopReason: "tool_not_in_belt",
-            failureTag: "hallucinated_tool",
-            note: `Tool "${tc.name}" not in narrator least-privilege tool belt`,
-          });
-          ctxMgr.push({
-            role: "tool_result",
-            toolName: tc.name,
-            content: JSON.stringify({ is_error: true, error: `Tool "${tc.name}" not allowed` }),
-            turn,
-          });
-          continue;
-        }
-
-        const preHook = hooks.evaluate("PreToolUse", {
-          actorRole: cfg.actorRole,
-          allowedRuleIds,
-          fallbackState: currentState,
-          fallbackTime: currentTime,
-          toolName: tc.name,
-          toolArgs: tc.args,
-        });
-
-        if (preHook.finalDecision !== "allow") {
-          const reason = preHook.results.map((r) => `${r.hookName}:${r.decision}(${r.reason})`).join("; ");
-          tracer.record({
-            turn,
-            kind: "tool_call",
-            toolName: tc.name,
-            argsRedacted: JSON.stringify(tc.args),
-            resultSize: reason.length,
-            latencyMs: 1,
-            tokensUsed: 0,
-            stopReason: `hook_${preHook.finalDecision}`,
-            failureTag: "permission_denial",
-            note: reason,
-          });
-          ctxMgr.push({
-            role: "tool_result",
-            toolName: tc.name,
-            content: JSON.stringify({ is_error: true, decision: preHook.finalDecision, reason }),
-            turn,
-          });
-          continue;
-        }
-
-        const tStart = Date.now();
-        const toolRes = await params.toolExecutor(tc.name, tc.args);
-        const resText = JSON.stringify(toolRes.data);
-
-        if (!toolRes.isError && tc.name === "update_character_state") {
-          if (typeof toolRes.data.new_state === "string") {
-            currentState = toolRes.data.new_state as CharacterState;
-          }
-          if (typeof toolRes.data.time_status === "string") {
-            currentTime = toolRes.data.time_status;
-          }
-        }
-
-        tracer.record({
-          turn,
-          kind: "tool_call",
-          toolName: tc.name,
-          argsRedacted: JSON.stringify(tc.args),
-          resultSize: resText.length,
-          latencyMs: Math.max(1, Date.now() - tStart),
-          tokensUsed: Math.ceil(resText.length / 4),
-          stopReason: toolRes.isError ? "tool_error" : "tool_ok",
-          failureTag: toolRes.isError ? "wrong_tool" : "none",
-        });
-
-        ctxMgr.push({ role: "tool_result", toolName: tc.name, content: resText, turn });
       }
+
+      // AG 03: Execute all tool calls in this turn concurrently via Promise.all
+      // and return EVERY tool_result together in ONE single next message with exact matching tool_call_id.
+      const batchResults = await Promise.all(
+        normalizedCalls.map(async (tc): Promise<ToolResultBlock> => {
+          if (!cfg.allowedTools.includes(tc.name as never)) {
+            const errPayload = JSON.stringify({
+              is_error: true,
+              error: `Tool "${tc.name}" is not in allowed tool belt (${cfg.allowedTools.join(", ")}). Pick one of the allowed tools.`,
+            });
+            tracer.record({
+              turn,
+              kind: "tool_call",
+              toolName: tc.name,
+              argsRedacted: JSON.stringify(tc.args),
+              resultSize: errPayload.length,
+              latencyMs: 1,
+              tokensUsed: 0,
+              stopReason: "tool_not_in_belt",
+              failureTag: "hallucinated_tool",
+              note: `tool_call_id=${tc.id}: Tool "${tc.name}" not in narrator least-privilege tool belt`,
+            });
+            return {
+              type: "tool_result",
+              tool_call_id: tc.id,
+              tool_name: tc.name,
+              is_error: true,
+              content: errPayload,
+            };
+          }
+
+          const preHook = hooks.evaluate("PreToolUse", {
+            actorRole: cfg.actorRole,
+            allowedRuleIds,
+            fallbackState: currentState,
+            fallbackTime: currentTime,
+            toolName: tc.name,
+            toolArgs: tc.args,
+          });
+
+          if (preHook.finalDecision !== "allow") {
+            const reason = preHook.results.map((r) => `${r.hookName}:${r.decision}(${r.reason})`).join("; ");
+            const errPayload = JSON.stringify({
+              is_error: true,
+              decision: preHook.finalDecision,
+              error: `Blocked by PreToolUse policy: ${reason}`,
+            });
+            tracer.record({
+              turn,
+              kind: "tool_call",
+              toolName: tc.name,
+              argsRedacted: JSON.stringify(tc.args),
+              resultSize: reason.length,
+              latencyMs: 1,
+              tokensUsed: 0,
+              stopReason: `hook_${preHook.finalDecision}`,
+              failureTag: "permission_denial",
+              note: `tool_call_id=${tc.id}: ${reason}`,
+            });
+            return {
+              type: "tool_result",
+              tool_call_id: tc.id,
+              tool_name: tc.name,
+              is_error: true,
+              content: errPayload,
+            };
+          }
+
+          const tStart = Date.now();
+          const toolRes = await params.toolExecutor(tc.name, tc.args);
+          const resText = JSON.stringify(toolRes.data);
+
+          if (!toolRes.isError && tc.name === "update_character_state") {
+            if (typeof toolRes.data.new_state === "string") {
+              currentState = toolRes.data.new_state as CharacterState;
+            }
+            if (typeof toolRes.data.time_status === "string") {
+              currentTime = toolRes.data.time_status;
+            }
+          }
+
+          tracer.record({
+            turn,
+            kind: "tool_call",
+            toolName: tc.name,
+            argsRedacted: JSON.stringify(tc.args),
+            resultSize: resText.length,
+            latencyMs: Math.max(1, Date.now() - tStart),
+            tokensUsed: Math.ceil(resText.length / 4),
+            stopReason: toolRes.isError ? "tool_error" : "tool_ok",
+            failureTag: toolRes.isError ? "wrong_tool" : "none",
+            note: `tool_call_id=${tc.id}`,
+          });
+
+          return {
+            type: "tool_result",
+            tool_call_id: tc.id,
+            tool_name: tc.name,
+            is_error: toolRes.isError,
+            content: resText,
+          };
+        })
+      );
+
+      toolResultBatches.push(batchResults);
+      ctxMgr.push({
+        role: "tool_result",
+        toolName: normalizedCalls.map((c) => c.name).join(","),
+        toolResults: batchResults,
+        content: JSON.stringify(batchResults),
+        turn,
+      });
     }
   }
 
@@ -463,6 +510,7 @@ export async function runBoundedNarratorAgent(params: {
       newTime: currentTime,
       traceId: tracer.traceId,
       failureTags: tags,
+      toolResultBatches,
       note,
     };
   }
@@ -496,6 +544,7 @@ async function defaultNarratorStep(params: {
         tokensUsed: 90,
         toolCalls: [
           {
+            id: `call_t1_search_${params.scene}`,
             name: "search_story_rules",
             args: {
               scene: params.scene,
@@ -543,6 +592,7 @@ async function defaultNarratorStep(params: {
         tokensUsed: llmRes.inputTokens + llmRes.outputTokens,
         toolCalls: [
           {
+            id: `call_t2_update_${params.character}`,
             name: "update_character_state",
             args: {
               character: params.character,

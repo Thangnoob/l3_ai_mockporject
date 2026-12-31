@@ -140,12 +140,41 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const args = validation.parsedArgs;
 
   if (validation.toolName === "get_game_state") {
+    const panelLimit = typeof args.panel_limit === "number" ? args.panel_limit : 10;
+    const auditLimit = typeof args.audit_limit === "number" ? args.audit_limit : 10;
     appendAudit(state, "get_game_state", "allow", "Returned Storyteller state");
     saveState(state);
-    return { content: [{ type: "text", text: JSON.stringify(state) }] };
+
+    const panelsSlice = state.panels.slice(-panelLimit);
+    const auditSlice = state.audit_log.slice(-auditLimit);
+    const truncated = state.panels.length > panelLimit || state.audit_log.length > auditLimit;
+    return {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            level_id: state.level_id,
+            workflow_phase: state.workflow_phase,
+            time_status: state.time_status,
+            character_states: state.character_states,
+            panels: panelsSlice,
+            total_panels: state.panels.length,
+            result: state.result,
+            audit_log: auditSlice,
+            total_audit_entries: state.audit_log.length,
+            truncated,
+          }),
+        },
+      ],
+    };
   }
 
   if (validation.toolName === "reset_level") {
+    const idemKey = `reset_level:${String(args.idempotency_key)}`;
+    if (processedIdempotencyKeys.has(idemKey)) {
+      return { content: [{ type: "text", text: processedIdempotencyKeys.get(idemKey)! }] };
+    }
+
     const levelId = String(args.level_id);
     const levels = loadLevels();
     const lv = levels.find((l) => l.id === levelId) ?? levels[0];
@@ -167,29 +196,48 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       ],
     };
     saveState(fresh);
-    return { content: [{ type: "text", text: JSON.stringify({ ok: true, state: fresh }) }] };
+    const payload = JSON.stringify({ ok: true, idempotency_key: String(args.idempotency_key), state: fresh });
+    processedIdempotencyKeys.set(idemKey, payload);
+    return { content: [{ type: "text", text: payload }] };
   }
 
   if (validation.toolName === "search_story_rules") {
     const scene = String(args.scene);
     const character = String(args.character);
     const currentState = String(args.current_state);
+    const limit = typeof args.limit === "number" ? args.limit : 10;
+    const offset = typeof args.offset === "number" ? args.offset : 0;
+    const maxChars = typeof args.max_chars === "number" ? args.max_chars : 1500;
     const allowedLevels: Array<"public" | "judge_only"> =
       ACTOR_ROLE === "judge" ? ["public", "judge_only"] : ["public"];
 
-    const docs = loadStoryRules(allowedLevels, scene);
-    const matchedLines = docs.flatMap((d) =>
+    const rawDocs = loadStoryRules(allowedLevels, scene);
+    const allMatchedLines = rawDocs.flatMap((d) =>
       d.content
         .split(/\r?\n/)
         .filter((l) => l.includes(`character=${character}`) || l.includes(currentState) || l.includes("RULE-"))
         .map((l) => `[${d.rule_id}] ${l.trim()}`)
     );
 
+    const pagedSnippets = allMatchedLines.slice(offset, offset + limit);
+    const hasMore = offset + limit < allMatchedLines.length;
+    let docTruncated = false;
+    const docs = rawDocs.map((d) => {
+      if (d.content.length > maxChars) {
+        docTruncated = true;
+        return {
+          ...d,
+          content: `${d.content.slice(0, maxChars)}\n...[TRUNCATED ${d.content.length - maxChars} chars]`,
+        };
+      }
+      return d;
+    });
+
     appendAudit(
       state,
       "search_story_rules",
       "allow",
-      `Rule lookup scene=${scene}, char=${character}, state=${currentState} -> ${docs.length} docs`
+      `Rule lookup scene=${scene}, char=${character}, state=${currentState} -> ${docs.length} docs (offset=${offset}, limit=${limit})`
     );
     saveState(state);
     return {
@@ -201,8 +249,13 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             scene,
             character,
             current_state: currentState,
+            total_snippets: allMatchedLines.length,
+            offset,
+            limit,
+            has_more: hasMore,
+            truncated: docTruncated || hasMore,
             docs,
-            matched_snippets: matchedLines,
+            matched_snippets: pagedSnippets,
           }),
         },
       ],

@@ -2,7 +2,7 @@
 
 > **Single-link Evidence Hub (T03):** Quyền được quyết định bởi **Host (`src/mcp/client.ts`) và Server (`src/mcp/server.ts`)** theo bảng chính sách tối thiểu (`deny > ask > allow`), không giao cho model tự quyết. Kèm log JSON thực tế của toàn bộ các lần gọi bị từ chối và trace đã lọc sạch token/secret.
 
-- **Thời điểm chạy thực tế:** `2026-12-31T07:15:26.723Z`
+- **Thời điểm chạy thực tế:** `2026-12-31T15:58:02.418Z`
 - **Cấu hình quyền & Threat Model:** [`src/mcp/permissions.ts`](../../src/mcp/permissions.ts) · [`src/mcp/server.ts`](../../src/mcp/server.ts) · [`src/mcp/client.ts`](../../src/mcp/client.ts) · [`docs/g3-mcp-threat-model.md`](../../docs/g3-mcp-threat-model.md)
 - **Tất cả test từ chối quyền & HITL:** **6/6 PASSED** (+ Judge independent submit: `PASS`)
 - **Kiểm chứng chống lộ Credential:** `zeroCredsInTraces=true`, `zeroCredsInPersistedState=true` (**0 token lọt vào trace hay file state**)
