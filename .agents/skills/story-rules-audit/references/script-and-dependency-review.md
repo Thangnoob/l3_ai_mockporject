@@ -1,7 +1,8 @@
 # Biên Bản Review Script & Thư Viện Đi Kèm (`story-rules-audit`)
 
 - **Đối tượng review:** `.agents/skills/story-rules-audit/scripts/validate-story-rules.ts` và các phụ thuộc trong `package.json`
-- **Người review (Reviewer):** Đức Thắng (`@Thangnoob`) — phụ trách skill `story-rules-audit` (`storyteller-genai-team`)
+- **Người thực hiện / Skill Owner:** Đức Thắng (`@Thangnoob`) — `storyteller-genai-team`
+- **Người review (Reviewer):** `VietNH79`
 - **Ngày review:** `2026-12-31`
 - **Kết luận:** **APPROVED — An toàn để chia sẻ và sử dụng trong team**
 
