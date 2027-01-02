@@ -165,7 +165,7 @@ export function reconcileWorkerResults(params: {
         const samePosition =
           a.proposal.position.trim().toLowerCase() === b.proposal.position.trim().toLowerCase();
         if (!samePosition) {
-          const isFactual = topic.startsWith("factual:") || topic.includes("verdict");
+          const isFactual = topic.startsWith("factual:");
           conflicts.push({
             conflict_id: `CONF-${String(seq++).padStart(2, "0")}`,
             conflict_type: isFactual ? "factual_disagreement" : "semantic_conflict",

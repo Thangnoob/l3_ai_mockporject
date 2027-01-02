@@ -15,6 +15,7 @@ const suites = [
   { name: "G2 Skill Feedback Loop Log (S06)", file: "evals/g2-skill/run-s06-feedback-loop.ts" },
   { name: "G3 Tool Calling & Live MCP Stdio (T01-T03)", file: "evals/g3-mcp/run-mcp-eval.ts" },
   { name: "G4 Bounded Agent, Hooks, Subagent & Traces (A01-A08)", file: "evals/g4-agent/run-agent-eval.ts" },
+  { name: "G5 Multi-Agent Multiplexing, Contracts & Reconciliation (M01-M03)", file: "evals/g5-multi-agent/run-multi-agent-eval.ts" },
 ];
 
 console.log("==============================================================");

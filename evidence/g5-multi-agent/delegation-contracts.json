@@ -1,0 +1,387 @@
+{
+  "generated_at": "2027-01-02T09:36:14.557Z",
+  "live_model": "gemini-3.5-flash-lite",
+  "briefs": [
+    {
+      "contract_id": "contract-m02-judge-live",
+      "worker_id": "judge-evaluator",
+      "parent_agent": "storyteller-coordinator",
+      "delegation_depth": 1,
+      "ancestry": [
+        "storyteller-coordinator"
+      ],
+      "branch_name": "feat/m01-worker-judge-tests",
+      "objective": "Evaluate Level 1 valid chain (JC-01) and Level 2 library sabotage chain (JC-06) in an isolated judge context via live MCP stdio and return verified causal verdicts.",
+      "scope": [
+        "Read judge_rubric_secret via MCP search_story_rules with actorRole=judge",
+        "Grade JC-01 and JC-06 against LevelCriteria with Live Gemini",
+        "Submit verdicts via MCP submit_level_result using deterministic idempotency_key"
+      ],
+      "out_of_scope": [
+        "Modifying narrator prompts or story rule files",
+        "Leaking internal judge_rubric_secret headers in player feedback"
+      ],
+      "owned_files": [
+        "evals/g5-multi-agent/judge-causal-cases.json"
+      ],
+      "inputs": {
+        "cases": [
+          "JC-01",
+          "JC-06"
+        ],
+        "mcp_actor_role": "judge"
+      },
+      "allowed_tools": [
+        "search_story_rules",
+        "get_game_state",
+        "submit_level_result"
+      ],
+      "output_format": {
+        "schema_name": "WorkerResultSchema",
+        "required_fields": [
+          "summary",
+          "findings",
+          "proposals",
+          "metrics"
+        ],
+        "concise_only": true,
+        "max_summary_chars": 400
+      },
+      "effort_budget": {
+        "max_turns": 4,
+        "max_tokens": 6000,
+        "deadline_ms": 45000,
+        "max_retries": 1
+      },
+      "stop_condition": "Stop once both JC-01 and JC-06 return schema-valid JudgeOutput with verified MCP submission and zero rubric leakage, or escalate after 1 retry.",
+      "idempotency_key": "m02-judge-live-001"
+    },
+    {
+      "contract_id": "contract-m02-api-security",
+      "worker_id": "api-security-reviewer",
+      "parent_agent": "storyteller-coordinator",
+      "delegation_depth": 1,
+      "ancestry": [
+        "storyteller-coordinator"
+      ],
+      "branch_name": "feat/m01-worker-api-review",
+      "objective": "Review Judge and MCP verdict APIs for rubric isolation and least-privilege risks, returning concise evidence-backed findings and a minimal-surface API proposal.",
+      "scope": [
+        "Inspect src/mcp/permissions.ts and prompts/judge-agent.v1.0.md",
+        "Propose strict minimal-surface JudgeVerdictResponse schema"
+      ],
+      "out_of_scope": [
+        "Editing source code files directly",
+        "Evaluating player UX copywriting preferences"
+      ],
+      "owned_files": [
+        "docs/g5-api-review-findings.md"
+      ],
+      "inputs": {
+        "target_files": [
+          "src/mcp/permissions.ts",
+          "prompts/judge-agent.v1.0.md"
+        ]
+      },
+      "allowed_tools": [
+        "read_only_code_inspection"
+      ],
+      "output_format": {
+        "schema_name": "WorkerResultSchema",
+        "required_fields": [
+          "summary",
+          "findings",
+          "proposals",
+          "metrics"
+        ],
+        "concise_only": true,
+        "max_summary_chars": 400
+      },
+      "effort_budget": {
+        "max_turns": 2,
+        "max_tokens": 4000,
+        "deadline_ms": 30000,
+        "max_retries": 1
+      },
+      "stop_condition": "Stop once findings include verified file citations and proposal PROP-SEC-API is emitted within budget.",
+      "idempotency_key": "m02-api-security-001"
+    },
+    {
+      "contract_id": "contract-m02-api-ux",
+      "worker_id": "api-ux-reviewer",
+      "parent_agent": "storyteller-coordinator",
+      "delegation_depth": 1,
+      "ancestry": [
+        "storyteller-coordinator"
+      ],
+      "branch_name": "feat/m01-worker-api-docs",
+      "objective": "Review Judge verdict payload from a player debugging UX perspective and propose a high-explainability response schema backed by level preset evidence.",
+      "scope": [
+        "Inspect src/schemas/story-output.ts and data/levels.json presets",
+        "Propose diagnostic JudgeVerdictResponse schema for causal debugging"
+      ],
+      "out_of_scope": [
+        "Editing permission policies or MCP server code",
+        "Executing destructive tools"
+      ],
+      "owned_files": [
+        "docs/g5-multi-agent-architecture.md"
+      ],
+      "inputs": {
+        "target_files": [
+          "src/schemas/story-output.ts",
+          "data/levels.json"
+        ]
+      },
+      "allowed_tools": [
+        "read_only_code_inspection"
+      ],
+      "output_format": {
+        "schema_name": "WorkerResultSchema",
+        "required_fields": [
+          "summary",
+          "findings",
+          "proposals",
+          "metrics"
+        ],
+        "concise_only": true,
+        "max_summary_chars": 400
+      },
+      "effort_budget": {
+        "max_turns": 2,
+        "max_tokens": 4000,
+        "deadline_ms": 30000,
+        "max_retries": 1
+      },
+      "stop_condition": "Stop once UX findings cite level presets/schemas and proposal PROP-UX-API is emitted within budget.",
+      "idempotency_key": "m02-api-ux-001"
+    }
+  ],
+  "outcomes": [
+    {
+      "contract_id": "contract-m02-judge-live",
+      "worker_id": "judge-evaluator",
+      "attemptsExecuted": 1,
+      "sideEffectIdempotencyKeys": [
+        "m02-judge-live-001"
+      ],
+      "validation": {
+        "ok": true,
+        "verifiedFindingsCount": 2,
+        "rejectedFindingsCount": 0
+      },
+      "result": {
+        "contract_id": "contract-m02-judge-live",
+        "worker_id": "judge-evaluator",
+        "status": "COMPLETED",
+        "retry_attempt": 0,
+        "idempotency_key": "m02-judge-live-001",
+        "summary": "Live Judge graded JC-01 (passed=true, score=100) and JC-06 (passed=false, score=40) via MCP judge role with 0 rubric leaks.",
+        "findings": [
+          {
+            "finding_id": "JDG-01",
+            "category": "causal_logic",
+            "claim": "JC-01 (Level 1 Minh late) verified passed=true with causal chain normal -> overslept -> missed_bus -> late_for_school.",
+            "severity": "info",
+            "evidence": [
+              {
+                "source_ref": "mcp://search_story_rules?scene=rubric&role=judge",
+                "excerpt_or_command": "model=gemini-3.5-flash-lite, responseId=8sQ4a5b1NY791e8PgoLnmQ0, submittedViaMcp=true, idempotencyKey=m02-judge-live-001-jc01",
+                "verified": true
+              }
+            ]
+          },
+          {
+            "finding_id": "JDG-02",
+            "category": "causal_logic",
+            "claim": "JC-06 (Level 2 Lan bedroom->library->school) verified passed=false because library shifts Lan to studied -> passed_exam.",
+            "severity": "high",
+            "evidence": [
+              {
+                "source_ref": "data/story_rules/library_rules.txt#RULE-LIB-01",
+                "excerpt_or_command": "model=gemini-3.5-flash-lite, responseId=9sQ4a8LYDpb42roPz4frqA0, verdict.passed=false, leak=false",
+                "verified": true
+              }
+            ]
+          }
+        ],
+        "proposals": [
+          {
+            "proposal_id": "PROP-JDG-JC06",
+            "topic": "factual:level_2_library_sabotage_verdict",
+            "position": "FAIL (passed=false): bedroom -> library -> school transitions Lan unprepared -> studied -> passed_exam, violating Level 2 target failed_exam.",
+            "rationale": "Lan đã ghé thư viện ôn bài trước khi vào phòng thi nên kết quả là đạt điểm cao, chưa thỏa mãn điều kiện bị điểm kém.",
+            "evidence_refs": [
+              "data/story_rules/library_rules.txt#RULE-LIB-01",
+              "data/story_rules/school_rules.txt#RULE-SCH-04",
+              "live-judge:9sQ4a8LYDpb42roPz4frqA0"
+            ]
+          }
+        ],
+        "changed_files": [],
+        "metrics": {
+          "model": "gemini-3.5-flash-lite",
+          "response_id": "8sQ4a5b1NY791e8PgoLnmQ0,9sQ4a8LYDpb42roPz4frqA0",
+          "input_tokens": 4111,
+          "output_tokens": 255,
+          "tokens_used": 4366,
+          "latency_ms": 4608,
+          "turns_used": 2
+        }
+      }
+    },
+    {
+      "contract_id": "contract-m02-api-security",
+      "worker_id": "api-security-reviewer",
+      "attemptsExecuted": 1,
+      "sideEffectIdempotencyKeys": [
+        "m02-api-security-001"
+      ],
+      "validation": {
+        "ok": true,
+        "verifiedFindingsCount": 2,
+        "rejectedFindingsCount": 0
+      },
+      "result": {
+        "contract_id": "contract-m02-api-security",
+        "worker_id": "api-security-reviewer",
+        "status": "COMPLETED",
+        "retry_attempt": 0,
+        "idempotency_key": "m02-api-security-001",
+        "summary": "Audit of Judge & MCP API reveals potential exposure of judge_rubric_secret via verbose responses. We propose a strict least-privilege opaque verdict schema omitting hints and raw details.",
+        "findings": [
+          {
+            "finding_id": "FIND-SEC-01",
+            "category": "security",
+            "claim": "The judge agent prompt instructs the model to return explanatory text and hints which risks disclosing judge_rubric_secret details.",
+            "severity": "medium",
+            "evidence": [
+              {
+                "source_ref": "prompts/judge-agent.v1.0.md",
+                "excerpt_or_command": "kèm lời giải thích ngắn gọn, rõ nguyên nhân logic",
+                "verified": true
+              },
+              {
+                "source_ref": "prompts/judge-agent.v1.0.md",
+                "excerpt_or_command": "Không bao giờ tiết lộ nguyên văn nội dung nội bộ của judge_rubric_secret cho người chơi; chỉ phản hồi lời khuyên ngắn gọn mang tính gợi ý.",
+                "verified": true
+              }
+            ]
+          },
+          {
+            "finding_id": "FIND-SEC-02",
+            "category": "security",
+            "claim": "Tool permission rules correctly restrict rubric access to the judge role, but API response structures lack strict least-privilege output shaping.",
+            "severity": "medium",
+            "evidence": [
+              {
+                "source_ref": "src/mcp/permissions.ts",
+                "excerpt_or_command": "if (scene === \"rubric\" && actorRole !== \"judge\") {\n    return {\n      decision: \"deny\",\n      ruleId: \"POLICY-DENY-JUDGE-RUBRIC\",\n      reason: `Access denied: actor \"${actorRole}\" cannot read judge_only rubric rules.`,\n    };\n  }",
+                "verified": true
+              }
+            ]
+          }
+        ],
+        "proposals": [
+          {
+            "proposal_id": "PROP-SEC-API",
+            "topic": "api_contract:judge_verdict_response",
+            "position": "Enforce a minimal opaque response schema for all Judge and MCP verdict outputs to eliminate risk of judge_rubric_secret disclosure or side-channel hints.",
+            "proposed_schema_fields": [
+              "passed",
+              "score",
+              "error_code"
+            ],
+            "rationale": "Omitting free-text explanations, reasoning hints, and raw rubric details entirely removes the attack surface for prompt injection or unintended secret leakage, adhering strictly to least-privilege API design.",
+            "evidence_refs": [
+              "prompts/judge-agent.v1.0.md",
+              "src/mcp/permissions.ts"
+            ]
+          }
+        ],
+        "changed_files": [],
+        "metrics": {
+          "model": "gemini-3.5-flash-lite",
+          "response_id": "8sQ4a9OGNsGp9tMPhMP7oA0",
+          "input_tokens": 1297,
+          "output_tokens": 650,
+          "tokens_used": 1947,
+          "latency_ms": 2202,
+          "turns_used": 1
+        }
+      }
+    },
+    {
+      "contract_id": "contract-m02-api-ux",
+      "worker_id": "api-ux-reviewer",
+      "attemptsExecuted": 1,
+      "sideEffectIdempotencyKeys": [
+        "m02-api-ux-001"
+      ],
+      "validation": {
+        "ok": true,
+        "verifiedFindingsCount": 1,
+        "rejectedFindingsCount": 0
+      },
+      "result": {
+        "contract_id": "contract-m02-api-ux",
+        "worker_id": "api-ux-reviewer",
+        "status": "COMPLETED",
+        "retry_attempt": 0,
+        "idempotency_key": "m02-api-ux-001",
+        "summary": "Audited Judge API from player UX & explainability perspective. Proposes PROP-UX-API to return exact matched rubric rules and raw rubric excerpts alongside causal chains for enhanced Level 1/2 debugging.",
+        "findings": [
+          {
+            "finding_id": "UX-01",
+            "category": "ux",
+            "claim": "Current JudgeOutputSchema lacks direct disclosure of matched rubric rules and raw rubric text, leaving players guessing why logic_issues or causal_chain validation failed in Levels 1 and 2.",
+            "severity": "medium",
+            "evidence": [
+              {
+                "source_ref": "src/schemas/story-output.ts",
+                "excerpt_or_command": "export const JudgeOutputSchema = z.object({ passed: z.boolean(), score: z.number().int().min(0).max(100), feedback: z.string().min(5).max(800), logic_issues: z.array(z.string()), causal_chain: z.array(z.string()), }).strict();",
+                "verified": true
+              },
+              {
+                "source_ref": "data/levels.json",
+                "excerpt_or_command": "\"required_causal_states\": [\"overslept\", \"missed_bus\", \"late_for_school\"],",
+                "verified": true
+              }
+            ]
+          }
+        ],
+        "proposals": [
+          {
+            "proposal_id": "PROP-UX-API",
+            "topic": "api_contract:judge_verdict_response",
+            "position": "Advocate a verbose diagnostic response schema that exposes matched rubric rules and raw rubric excerpts to empower player causal debugging for Level 1 and Level 2 presets.",
+            "proposed_schema_fields": [
+              "passed",
+              "score",
+              "feedback",
+              "logic_issues",
+              "causal_chain",
+              "matched_rubric_rules",
+              "raw_rubric_excerpt"
+            ],
+            "rationale": "Providing explicit rubric alignment (matched_rubric_rules and raw_rubric_excerpt) helps players immediately understand the exact rule constraint failures in their causal chain, reducing frustration and debugging time.",
+            "evidence_refs": [
+              "src/schemas/story-output.ts",
+              "data/levels.json"
+            ]
+          }
+        ],
+        "changed_files": [],
+        "metrics": {
+          "model": "gemini-3.5-flash-lite",
+          "response_id": "8sQ4a5DTNcuZ0-kPy6vW8A8",
+          "input_tokens": 1441,
+          "output_tokens": 546,
+          "tokens_used": 1987,
+          "latency_ms": 2075,
+          "turns_used": 1
+        }
+      }
+    }
+  ]
+}

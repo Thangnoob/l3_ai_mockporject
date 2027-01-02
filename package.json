@@ -14,6 +14,7 @@
     "eval:g2": "tsx evals/g2-skill/run-skill-eval.ts && tsx evals/g2-skill/run-s06-feedback-loop.ts",
     "eval:g3": "tsx evals/g3-mcp/run-mcp-eval.ts",
     "eval:g4": "tsx evals/g4-agent/run-agent-eval.ts",
+    "eval:g5": "tsx evals/g5-multi-agent/run-judge-tests.ts && tsx evals/g5-multi-agent/run-multi-agent-eval.ts",
     "eval:all": "tsx evals/run-all.ts"
   },
   "dependencies": {
