@@ -11,6 +11,7 @@
 - **Bounded Narrator Agent & Observability (`src/agent/`, `src/cli/`, `src/gateway/`, `src/observability/`):** Vòng lặp `NarratorAgent` xử lý đủ 6 `stop_reason`, giới hạn lượt/token/lặp/dao động, lưu checkpoint (`StoryStateStore`), nén ngữ cảnh (`ContextManager`), lifecycle hooks (`deny > ask > allow`), subagent cô lập ngữ cảnh (`rule-consistency-analyst`), retry gateway và structured JSONL tracing.
 - **Multi-Agent Judge, Delegation Contracts & Reconciliation (`src/agent/judge-agent.ts`, `src/multi-agent/`, `.agents/agents/`):** Tách `JudgeAgent` (`actorRole: "judge"`) đọc `judge_rubric_secret.txt` và nộp kết quả idempotent qua MCP độc lập với `NarratorAgent`; hợp đồng ủy thác `DelegationBrief` (Zod `.strict()`) với giới hạn fan-out/depth/upward delegation/max-1-retry/hallucination guard và bộ hòa giải xung đột `ResultReconciler` (`textual`, `semantic`, `factual`).
 - **Story Orchestrator, Resilience & Evaluator-Optimizer (`src/orchestrator/`, `src/cli/play-game.ts`):** Định tuyến đơn giản trước (`routeStoryRequest`) rồi leo thang sang `StoryOrchestrator` (giới hạn cứng 4 worker, chống gọi đệ quy), ngân sách toàn cục 5 chiều (`tokens`, `cost`, `time`, `steps`, `fan-out`), retry/backoff/idempotency + Circuit Breaker 3 trạng thái, tổng hợp chỉ từ output worker và vòng Evaluator-Optimizer tối đa 3 vòng.
+- **Production Workflow & Shipped Web Application (`src/workflow/`, `src/web/server.ts`, `web/`, `docs/g7-production-readiness-runbook.md`):** Quy trình chuỗi có gate fail-fast giữa bước, router có nhánh dự phòng theo ngưỡng tin cậy và Dead-Letter Queue (`story-workflow.ts`); workflow song song có timeout riêng từng nhánh + đối chiếu mâu thuẫn (`parallel-evaluator.ts`); ứng dụng Web kéo-thả 3 khung (`npm run web`) tích hợp SLO monitoring (`/api/ops/health`), Kill Switch (`/api/ops/kill-switch`), ghim phiên bản model (`gemini-3.5-flash-lite`), kênh góp ý người dùng (`/api/feedback`) và Runbook/Rollback.
 
 ## Chạy dự án & Kiểm thử
 
@@ -20,6 +21,10 @@ npm run typecheck
 npm run eval:all
 ```
 
+- **Chạy giao diện Web trò chơi hoàn chỉnh (`http://localhost:3000`):**
+  ```bash
+  npm run web
+  ```
 - **Chơi trọn vẹn Màn 1 & Màn 2 qua CLI (`StoryOrchestrator` + `NarratorAgent` + `JudgeAgent` + MCP):**
   ```bash
   npm run cli:play
@@ -40,7 +45,8 @@ npm run eval:all
 - `data/` — Dữ liệu màn chơi (`levels.json`), trạng thái khởi tạo (`game_state.json`) và kho luật (`story_rules/`).
 - `prompts/` — Các phiên bản prompt và bộ ví dụ few-shot.
 - `.agents/` — Skills (`.agents/skills/`) và định nghĩa Subagent (`.agents/agents/`).
-- `src/` — Mã nguồn ứng dụng (`schemas`, `prompts`, `security`, `skills`, `mcp`, `agent`, `multi-agent`, `orchestrator`, `gateway`, `observability`, `cli`).
-- `docs/` — Tài liệu kiến trúc MCP (`g3-mcp-architecture.md`), Threat Model (`g3-mcp-threat-model.md`), kiến trúc Multi-Agent (`g5-multi-agent-architecture.md`) và API Review (`g5-api-review-findings.md`).
-- `evals/` — Bộ đánh giá tự động cho Prompting, Skill, MCP, Bounded Agent, Multi-Agent và Orchestrator.
+- `src/` — Mã nguồn ứng dụng (`schemas`, `prompts`, `security`, `skills`, `mcp`, `agent`, `multi-agent`, `orchestrator`, `workflow`, `web`, `gateway`, `observability`, `cli`).
+- `web/` — Giao diện Web trò chơi kéo-thả 3 khung truyện tranh, hoạt cảnh SVG, Agent Trace và nút góp ý người dùng / Ops SLO.
+- `docs/` — Tài liệu kiến trúc MCP (`g3-mcp-architecture.md`), Threat Model (`g3-mcp-threat-model.md`), Multi-Agent (`g5-multi-agent-architecture.md`, `g5-api-review-findings.md`) và Production Readiness Runbook (`g7-production-readiness-runbook.md`).
+- `evals/` — Bộ đánh giá tự động cho Prompting, Skill, MCP, Bounded Agent, Multi-Agent, Orchestrator và Production Workflow.
 - `evidence/` — Báo cáo kết quả đánh giá và trace sinh ra từ `evals/`.

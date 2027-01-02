@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Storyteller — Trò chơi giải đố kể chuyện</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- =========================================================
+       MAIN MENU SCREEN (Storybook Cover + Level Progression)
+       ========================================================= -->
+  <div id="main-menu" class="menu-screen">
+    <div class="menu-book-card">
+      <div class="menu-ribbon">INTERACTIVE COMIC PUZZLE · AI STORYTELLER</div>
+      <div class="menu-emblem">📖✨</div>
+      <h1 class="menu-title">AI Storyteller</h1>
+      <p class="menu-tagline">
+        Kéo thả <strong>Bối cảnh</strong> và <strong>Nhân vật</strong> vào từng ô truyện tranh.
+        Mỗi nhân vật bạn thả vào sẽ lập tức đánh thức hoạt cảnh sống động và làm thay đổi kết cục các khung phía sau!
+      </p>
+
+      <div class="menu-cta-row">
+        <button id="btn-menu-start" class="btn btn-gold btn-xl">▶ Bắt đầu chơi</button>
+        <button id="btn-menu-tutorial" class="btn btn-ink btn-xl">📜 Hướng dẫn chơi</button>
+      </div>
+
+      <div class="menu-chapters-head">
+        <span>Chọn Chương (Hoàn thành Màn 1 để mở khóa Màn 2)</span>
+        <button id="btn-reset-progress" class="link-btn">↻ Xóa tiến độ</button>
+      </div>
+      <div id="menu-chapter-grid" class="menu-chapter-grid"></div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       TUTORIAL MODAL (Hướng dẫn 3 bước trực quan)
+       ========================================================= -->
+  <div id="tutorial-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>📜 Hướng dẫn chơi AI Storyteller</h2>
+        <button id="btn-close-tutorial" class="icon-close">✕</button>
+      </div>
+      <div class="tutorial-steps">
+        <div class="tut-step">
+          <div class="tut-num">1</div>
+          <div>
+            <strong>Đặt Bối cảnh (Khung Concept) vào ô trống</strong>
+            <p>Kéo thẻ <code>🛏️ Phòng ngủ</code>, <code>🚌 Trạm xe buýt</code>, <code>🏫 Trường học</code> hoặc <code>📚 Thư viện</code> thả vào 1 trong 3 khung truyện. Khung sẽ hiện cảnh trống chờ nhân vật.</p>
+          </div>
+        </div>
+        <div class="tut-step">
+          <div class="tut-num">2</div>
+          <div>
+            <strong>Kéo Nhân vật vào khung để kích hoạt hoạt cảnh!</strong>
+            <p>Kéo <strong>Minh</strong> (hoặc <strong>Lan</strong>) thả vào khung đã có bối cảnh. Nhân vật sẽ <em>diễn xuất ngay lập tức</em> theo luật RAG và tự động thay đổi diễn biến các khung đứng sau (ví dụ: có <em>Phòng ngủ</em> trước thì ra <em>Xe buýt</em> sẽ bị lỡ xe!).</p>
+          </div>
+        </div>
+        <div class="tut-step">
+          <div class="tut-num">3</div>
+          <div>
+            <strong>Chấm điểm &amp; Mở khóa màn tiếp theo</strong>
+            <p>Khi xếp xong chuỗi nhân quả khớp mục tiêu màn chơi, <strong>Judge Agent</strong> sẽ chấm điểm. Đạt <strong>Màn 1</strong> sẽ tự động mở khóa <strong>Màn 2: Lan bị điểm kém</strong>!</p>
+          </div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-tutorial-ok" class="btn btn-gold">Đã hiểu, vào chơi thôi!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       IN-GAME HEADER
+       ========================================================= -->
+  <header class="topbar">
+    <div class="brand">
+      <button id="btn-back-menu" class="btn btn-ghost btn-sm" title="Quay lại Main Menu">🏠 Menu</button>
+      <div>
+        <h1>AI Storyteller</h1>
+        <p>State Propagation · Multi-Agent · Orchestrator · MCP</p>
+      </div>
+    </div>
+
+    <div id="level-tabs" class="level-tabs"></div>
+
+    <div class="top-meta">
+      <button id="btn-sound" class="btn btn-ghost btn-sm" title="Bật / Tắt âm thanh">🔊</button>
+      <button id="btn-open-tutorial" class="btn btn-ghost btn-sm">❓ Hướng dẫn</button>
+      <button id="btn-skill-audit" class="btn btn-ghost btn-sm">🛡️ Skill Audit</button>
+      <button id="btn-test-deny" class="btn btn-ghost btn-sm">🔒 MCP Deny</button>
+      <button id="btn-ops-health" class="btn btn-ghost btn-sm">📊 Ops SLO</button>
+      <span id="llm-badge" class="pill pill-muted">PINNED</span>
+    </div>
+  </header>
+
+  <!-- =========================================================
+       MAIN GAMEPLAY STAGE
+       ========================================================= -->
+  <main class="container">
+    <!-- LEVEL GOAL & WORKFLOW BAR -->
+    <section class="story-banner">
+      <div class="banner-left">
+        <span class="chapter-tag" id="chapter-tag">CHƯƠNG 1</span>
+        <h2 id="level-title">Màn 1: Minh đi học trễ</h2>
+        <p id="level-goal" class="level-goal"></p>
+        <p id="level-desc" class="level-desc"></p>
+      </div>
+      <div class="workflow-box">
+        <span class="workflow-label">Workflow State Machine</span>
+        <div class="workflow-steps">
+          <span class="wf-step active" data-phase="EDITING">1. EDITING</span>
+          <span class="wf-arrow">→</span>
+          <span class="wf-step" data-phase="SIMULATING">2. LIVE SIM</span>
+          <span class="wf-arrow">→</span>
+          <span class="wf-step" data-phase="JUDGING">3. JUDGING</span>
+          <span class="wf-arrow">→</span>
+          <span class="wf-step" data-phase="DONE" id="wf-final">4. COMPLETED</span>
+        </div>
+        <div class="world-state-pill">
+          <span>WorldState:</span>
+          <strong id="hud-world-state">minh=normal · 06:30</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- DRAG & DROP PALETTE (SCENE + CHARACTER MUST BOTH BE PLACED!) -->
+    <section class="palette-card">
+      <div class="palette-col">
+        <div class="palette-head">
+          <strong>1. Kéo Bối cảnh vào khung trống</strong>
+          <span>Bước 1 · Chọn không gian câu chuyện</span>
+        </div>
+        <div id="scene-palette" class="token-row"></div>
+      </div>
+
+      <div class="palette-col palette-char-col">
+        <div class="palette-head">
+          <strong>2. Kéo Nhân vật vào khung có bối cảnh</strong>
+          <span>Bước 2 · Xem hoạt cảnh biến đổi ngay!</span>
+        </div>
+        <div id="char-palette" class="token-row"></div>
+      </div>
+    </section>
+
+    <!-- 3-PANEL LIVE ANIMATED COMIC STRIP -->
+    <section class="comic-section">
+      <div class="comic-toolbar">
+        <div class="preset-row" id="preset-row"></div>
+        <div class="action-row">
+          <button id="btn-clear-panels" class="btn btn-ghost btn-sm">🗑️ Xóa hết khung</button>
+          <button id="btn-judge-story" class="btn btn-primary">⚖️ Chấm điểm (Judge Agent)</button>
+        </div>
+      </div>
+
+      <div id="comic-strip" class="comic-strip"></div>
+
+      <!-- JUDGE VERDICT & LEVEL UNLOCK BANNER -->
+      <div id="verdict-card" class="verdict-card hidden">
+        <div class="verdict-icon" id="verdict-icon">🏆</div>
+        <div class="verdict-body">
+          <div class="verdict-head">
+            <strong id="verdict-title">Kết quả Judge Agent</strong>
+            <span id="verdict-score" class="pill">100/100</span>
+          </div>
+          <p id="verdict-feedback"></p>
+          <div class="verdict-footer">
+            <div id="verdict-chain" class="chain-row"></div>
+            <div class="feedback-bar" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <button id="btn-fb-up" class="btn btn-ghost btn-sm" title="Gửi phản hồi tích cực">👍 Góp ý tốt</button>
+              <button id="btn-fb-down" class="btn btn-ghost btn-sm" title="Báo lỗi / góp ý cải thiện">👎 Cần sửa</button>
+              <span id="fb-status" style="font-size:12px;opacity:0.85;"></span>
+            </div>
+            <button id="btn-next-level" class="btn btn-gold hidden">✨ Mở khóa &amp; Qua Màn 2 →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INSPECT BOX (SKILL AUDIT / MCP DENY / LOCK TOAST) -->
+    <section id="inspect-box" class="inspect-box hidden">
+      <div class="inspect-head">
+        <strong id="inspect-title">Thông báo</strong>
+        <button id="btn-close-inspect" class="icon-close">✕</button>
+      </div>
+      <pre id="inspect-body" class="inspect-body"></pre>
+    </section>
+
+    <!-- LIVE AGENT TRACE PANEL -->
+    <section class="trace-panel">
+      <div class="trace-head">
+        <div>
+          <h3>📡 Agent Trace — Orchestrator · RAG · MCP · Judge</h3>
+          <p>Mỗi khi bạn thả nhân vật vào khung, hệ thống tự gọi RAG + MCP cập nhật WorldState và hiển thị trace trực tiếp tại đây.</p>
+        </div>
+        <span id="trace-meta" class="pill pill-muted">Sẵn sàng</span>
+      </div>
+      <div id="trace-list" class="trace-list">
+        <p class="empty-hint">Kéo một <strong>Bối cảnh</strong> rồi kéo <strong>Nhân vật</strong> vào Khung 1 để xem AI diễn giải và kích hoạt animation ngay lập tức!</p>
+      </div>
+    </section>
+  </main>
+
+  <script src="/comic-art.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

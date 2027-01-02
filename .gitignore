@@ -4,6 +4,8 @@ dist/
 *.log
 data/game_state.runtime.json
 data/checkpoints/
+data/dlq/
+data/feedback/
 study-notes/
 AGENTS.md
 .worktrees/

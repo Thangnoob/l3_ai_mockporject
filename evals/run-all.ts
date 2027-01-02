@@ -17,6 +17,7 @@ const suites = [
   { name: "G4 Bounded Agent, Hooks, Subagent & Traces (A01-A08)", file: "evals/g4-agent/run-agent-eval.ts" },
   { name: "G5 Multi-Agent Multiplexing, Contracts & Reconciliation (M01-M03)", file: "evals/g5-multi-agent/run-multi-agent-eval.ts" },
   { name: "G6 Orchestrator Routing, Resilience, Budgets & Evaluator (O01-O03)", file: "evals/g6-orchestrator/run-orchestrator-eval.ts" },
+  { name: "G7 Production Workflow, Parallel Evaluator & Live Web Smoke Test (W01-W03)", file: "evals/g7-workflow/run-workflow-eval.ts" },
 ];
 
 console.log("==============================================================");

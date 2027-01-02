@@ -9,6 +9,7 @@
     "demo:mcp": "tsx src/cli/mcp-demo.ts",
     "cli:narrator": "tsx src/cli/narrator-cli.ts",
     "cli:play": "tsx src/cli/play-game.ts",
+    "web": "tsx src/web/server.ts",
     "demo:skill": "tsx src/cli/skill-demo.ts",
     "eval:g1": "tsx evals/g1-prompting/run-eval.ts && tsx evals/g1-prompting/run-injection-tests.ts",
     "eval:pe": "tsx evals/g1-prompting/run-effort-sweep.ts",
@@ -17,6 +18,7 @@
     "eval:g4": "tsx evals/g4-agent/run-agent-eval.ts",
     "eval:g5": "tsx evals/g5-multi-agent/run-judge-tests.ts && tsx evals/g5-multi-agent/run-multi-agent-eval.ts",
     "eval:g6": "tsx evals/g6-orchestrator/run-orchestrator-eval.ts",
+    "eval:g7": "tsx evals/g7-workflow/run-workflow-eval.ts",
     "eval:all": "tsx evals/run-all.ts"
   },
   "dependencies": {
