@@ -7,6 +7,8 @@ let currentLevel = null;
 // Every slot starts EMPTY (both scene & character must be dragged/placed by player!)
 let panelSlots = []; // Array<{ scene: string | null, character: string | null }>
 let liveResults = []; // Array<SimulatedPanel | null>
+let loadingSlots = new Set();
+let simRequestSeq = 0;
 let selectedSlot = 0;
 let soundEnabled = true;
 let audioCtx = null;
@@ -348,18 +350,49 @@ async function placeToken(slotIdx, kind, id) {
 
 async function runLiveSimulation(triggerSlots = [], forceJudge = false) {
   const prevStatesSnapshot = liveResults.map((r) => (r ? `${r.scene}:${r.character}:${r.nextState}` : "empty"));
+  const reqId = ++simRequestSeq;
   setWorkflowPhase("SIMULATING");
 
-  const res = await fetch("/api/simulate-live", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      levelId: currentLevel.id,
-      slots: panelSlots,
-    }),
+  // Show instant loading overlay on every active slot from the earliest triggered slot onward
+  const minTrigger = triggerSlots.length > 0 ? Math.min(...triggerSlots) : 0;
+  loadingSlots = new Set();
+  panelSlots.forEach((s, idx) => {
+    if (s.scene && s.character && idx >= minTrigger) {
+      loadingSlots.add(idx);
+    }
   });
-  const data = await res.json();
-  if (!res.ok) return;
+  renderComicStrip();
+
+  let res;
+  let data;
+  try {
+    res = await fetch("/api/simulate-live", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        levelId: currentLevel.id,
+        slots: panelSlots,
+      }),
+    });
+    data = await res.json();
+  } catch (err) {
+    if (reqId === simRequestSeq) {
+      loadingSlots.clear();
+      renderComicStrip();
+      showInspect("Lỗi kết nối mô phỏng", err instanceof Error ? err.message : String(err), true);
+    }
+    return;
+  }
+
+  // Ignore stale responses if a newer drop already fired
+  if (reqId !== simRequestSeq) return;
+  loadingSlots.clear();
+
+  if (!res.ok) {
+    renderComicStrip();
+    showInspect("Tạm dừng mô phỏng", data?.error || "Unknown error", true);
+    return;
+  }
 
   liveResults = data.slotResults || panelSlots.map(() => null);
 
@@ -402,17 +435,40 @@ async function runExplicitJudge() {
     return;
   }
 
+  const reqId = ++simRequestSeq;
   setWorkflowPhase("JUDGING");
-  const res = await fetch("/api/run-story", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      levelId: currentLevel.id,
-      panels: active,
-    }),
+  loadingSlots = new Set();
+  panelSlots.forEach((s, idx) => {
+    if (s.scene && s.character) loadingSlots.add(idx);
   });
-  const data = await res.json();
+  renderComicStrip();
+
+  let res;
+  let data;
+  try {
+    res = await fetch("/api/run-story", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        levelId: currentLevel.id,
+        panels: active,
+      }),
+    });
+    data = await res.json();
+  } catch (err) {
+    if (reqId === simRequestSeq) {
+      loadingSlots.clear();
+      renderComicStrip();
+      showInspect("Lỗi chấm điểm", err instanceof Error ? err.message : String(err), true);
+    }
+    return;
+  }
+
+  if (reqId !== simRequestSeq) return;
+  loadingSlots.clear();
+
   if (!res.ok) {
+    renderComicStrip();
     showInspect("Lỗi chấm điểm", data.error || "Unknown error", true);
     return;
   }
@@ -472,6 +528,7 @@ function renderComicStrip(popSlotIndices = []) {
     .map((slot, i) => {
       const sc = slot.scene ? sceneMap.get(slot.scene) : null;
       const sim = liveResults[i];
+      const isLoading = loadingSlots.has(i) && Boolean(slot.scene && slot.character);
       const hasBoth = Boolean(slot.scene && slot.character && sim);
 
       let stageInner = "";
@@ -481,6 +538,18 @@ function renderComicStrip(popSlotIndices = []) {
             <span class="big-plus">＋</span>
             <strong>Ô truyện trống</strong>
             <small>Kéo Bối cảnh vào đây trước</small>
+          </div>`;
+      } else if (isLoading) {
+        stageInner = `
+          ${window.renderComicSceneSvg({
+            scene: sc.id,
+            character: slot.character,
+            state: sim?.nextState ?? "normal",
+            timeStatus: sim?.timeStatus ?? currentLevel.initial_time,
+          })}
+          <div class="panel-loading-overlay">
+            <span class="panel-spinner"></span>
+            <span>AI đang diễn hoạt...</span>
           </div>`;
       } else if (!hasBoth) {
         stageInner = `
@@ -516,21 +585,23 @@ function renderComicStrip(popSlotIndices = []) {
 
           <div class="panel-caption">
             ${
-              hasBoth
-                ? `
-                  <p class="panel-narration">${escapeHtml(sim.emoji)} ${escapeHtml(sim.narration)}</p>
-                  <div class="panel-meta-row">
-                    <span class="state-pill">${escapeHtml(sim.prevState)} → ${escapeHtml(sim.nextState)}</span>
-                    ${sim.citedRules.map((r) => `<span class="rule-pill">RAG: ${escapeHtml(r)}</span>`).join("")}
-                  </div>`
-                : `
-                  <p class="panel-narration placeholder">
-                    ${
-                      sc
-                        ? `Bối cảnh "${escapeHtml(sc.name)}" đã sẵn sàng. Hãy thả nhân vật vào để xem điều gì xảy ra!`
-                        : "Chọn hoặc kéo một Bối cảnh ở bảng phía trên để bắt đầu dựng khung truyện này."
-                    }
-                  </p>`
+              isLoading
+                ? `<p class="panel-narration loading">⏳ Đang tra cứu luật &amp; sinh diễn biến cho ${escapeHtml(slot.character === "lan" ? "Lan" : "Minh")} tại ${escapeHtml(sc.name)}...</p>`
+                : hasBoth
+                  ? `
+                    <p class="panel-narration">${escapeHtml(sim.emoji)} ${escapeHtml(sim.narration)}</p>
+                    <div class="panel-meta-row">
+                      <span class="state-pill">${escapeHtml(sim.prevState)} → ${escapeHtml(sim.nextState)}</span>
+                      ${sim.citedRules.map((r) => `<span class="rule-pill">Rule: ${escapeHtml(r)}</span>`).join("")}
+                    </div>`
+                  : `
+                    <p class="panel-narration placeholder">
+                      ${
+                        sc
+                          ? `Bối cảnh "${escapeHtml(sc.name)}" đã sẵn sàng. Hãy thả nhân vật vào để xem điều gì xảy ra!`
+                          : "Chọn hoặc kéo một Bối cảnh ở bảng phía trên để bắt đầu dựng khung truyện này."
+                      }
+                    </p>`
             }
           </div>
         </div>
