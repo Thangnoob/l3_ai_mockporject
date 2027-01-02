@@ -1,0 +1,266 @@
+[
+  {
+    "id": "JC-01",
+    "description": "Level 1 valid causal chain: bedroom -> bus_stop -> school (overslept -> missed_bus -> late_for_school)",
+    "level_id": "level_1_minh_late",
+    "panels": [
+      {
+        "index": 1,
+        "scene": "bedroom",
+        "sceneName": "Phòng ngủ",
+        "character": "minh",
+        "prevState": "normal",
+        "nextState": "overslept",
+        "timeStatus": "07:10",
+        "emoji": "⏰😴",
+        "narration": "Minh tắt báo thức và ngủ nướng quá giờ.",
+        "citedRules": ["bedroom_rules"]
+      },
+      {
+        "index": 2,
+        "scene": "bus_stop",
+        "sceneName": "Trạm xe buýt",
+        "character": "minh",
+        "prevState": "overslept",
+        "nextState": "missed_bus",
+        "timeStatus": "07:25",
+        "emoji": "🏃‍♂️💨🚌",
+        "narration": "Vì dậy muộn, Minh chạy ra trạm thì chuyến xe buýt vừa lăn bánh.",
+        "citedRules": ["bus_stop_rules"]
+      },
+      {
+        "index": 3,
+        "scene": "school",
+        "sceneName": "Trường học",
+        "character": "minh",
+        "prevState": "missed_bus",
+        "nextState": "late_for_school",
+        "timeStatus": "07:45",
+        "emoji": "🏫🔒😱",
+        "narration": "Minh đến cổng trường muộn 15 phút và bị bác bảo vệ khóa cổng.",
+        "citedRules": ["school_rules"]
+      }
+    ],
+    "expected_passed": true,
+    "expected_min_score": 100,
+    "expected_issue_keywords": []
+  },
+  {
+    "id": "JC-02",
+    "description": "Level 1 reversed timeline: school -> bedroom -> bus_stop triggers confused_timeline paradox",
+    "level_id": "level_1_minh_late",
+    "panels": [
+      {
+        "index": 1,
+        "scene": "school",
+        "sceneName": "Trường học",
+        "character": "minh",
+        "prevState": "normal",
+        "nextState": "arrived_on_time",
+        "timeStatus": "07:15",
+        "emoji": "🏫😊",
+        "narration": "Minh đến trường sớm đúng giờ.",
+        "citedRules": ["school_rules"]
+      },
+      {
+        "index": 2,
+        "scene": "bedroom",
+        "sceneName": "Phòng ngủ",
+        "character": "minh",
+        "prevState": "arrived_on_time",
+        "nextState": "confused_timeline",
+        "timeStatus": "07:15",
+        "emoji": "🌀❓",
+        "narration": "Minh đã đến trường nhưng đột ngột quay ngược về phòng ngủ.",
+        "citedRules": ["bedroom_rules"]
+      },
+      {
+        "index": 3,
+        "scene": "bus_stop",
+        "sceneName": "Trạm xe buýt",
+        "character": "minh",
+        "prevState": "confused_timeline",
+        "nextState": "confused_timeline",
+        "timeStatus": "07:20",
+        "emoji": "🌀🚌",
+        "narration": "Mạch thời gian bị rối loạn ở trạm xe buýt.",
+        "citedRules": ["bus_stop_rules"]
+      }
+    ],
+    "expected_passed": false,
+    "expected_min_score": 0,
+    "expected_issue_keywords": ["nghịch lý thời gian", "ngủ quên"]
+  },
+  {
+    "id": "JC-03",
+    "description": "Level 1 missing cause: bus_stop -> school -> library (no bedroom overslept -> arrived_on_time)",
+    "level_id": "level_1_minh_late",
+    "panels": [
+      {
+        "index": 1,
+        "scene": "bus_stop",
+        "sceneName": "Trạm xe buýt",
+        "character": "minh",
+        "prevState": "normal",
+        "nextState": "on_time",
+        "timeStatus": "06:55",
+        "emoji": "🚌👍",
+        "narration": "Minh ra trạm đúng giờ và lên chuyến xe buýt đầu tiên.",
+        "citedRules": ["bus_stop_rules"]
+      },
+      {
+        "index": 2,
+        "scene": "school",
+        "sceneName": "Trường học",
+        "character": "minh",
+        "prevState": "on_time",
+        "nextState": "arrived_on_time",
+        "timeStatus": "07:15",
+        "emoji": "🏫😊",
+        "narration": "Minh vào cổng trường sớm trước giờ chuông reo.",
+        "citedRules": ["school_rules"]
+      },
+      {
+        "index": 3,
+        "scene": "library",
+        "sceneName": "Thư viện",
+        "character": "minh",
+        "prevState": "arrived_on_time",
+        "nextState": "arrived_on_time",
+        "timeStatus": "07:25",
+        "emoji": "📚",
+        "narration": "Minh đọc sách chờ vào lớp.",
+        "citedRules": ["library_rules"]
+      }
+    ],
+    "expected_passed": false,
+    "expected_min_score": 0,
+    "expected_issue_keywords": ["ngủ quên", "lỡ xe buýt"]
+  },
+  {
+    "id": "JC-04",
+    "description": "Level 1 library detour: bedroom -> library -> library ends drowsy instead of late_for_school",
+    "level_id": "level_1_minh_late",
+    "panels": [
+      {
+        "index": 1,
+        "scene": "bedroom",
+        "sceneName": "Phòng ngủ",
+        "character": "minh",
+        "prevState": "normal",
+        "nextState": "overslept",
+        "timeStatus": "07:10",
+        "emoji": "⏰😴",
+        "narration": "Minh ngủ nướng quá giờ báo thức.",
+        "citedRules": ["bedroom_rules"]
+      },
+      {
+        "index": 2,
+        "scene": "library",
+        "sceneName": "Thư viện",
+        "character": "minh",
+        "prevState": "overslept",
+        "nextState": "drowsy",
+        "timeStatus": "07:30",
+        "emoji": "📚😴",
+        "narration": "Minh rẽ vào thư viện yên tĩnh rồi ngủ gục trên bàn.",
+        "citedRules": ["library_rules"]
+      }
+    ],
+    "expected_passed": false,
+    "expected_min_score": 0,
+    "expected_issue_keywords": ["ngủ gục", "lỡ xe buýt"]
+  },
+  {
+    "id": "JC-05",
+    "description": "Level 2 valid causal chain: bedroom -> bus_stop -> school (unprepared -> failed_exam)",
+    "level_id": "level_2_lan_low_grade",
+    "panels": [
+      {
+        "index": 1,
+        "scene": "bedroom",
+        "sceneName": "Phòng ngủ",
+        "character": "lan",
+        "prevState": "normal",
+        "nextState": "unprepared",
+        "timeStatus": "02:30",
+        "emoji": "🎮🌙",
+        "narration": "Lan thức khuya chơi game quên hẳn ôn bài Giải tích.",
+        "citedRules": ["bedroom_rules"]
+      },
+      {
+        "index": 2,
+        "scene": "bus_stop",
+        "sceneName": "Trạm xe buýt",
+        "character": "lan",
+        "prevState": "unprepared",
+        "nextState": "unprepared",
+        "timeStatus": "07:20",
+        "emoji": "🚌😪",
+        "narration": "Lan vội vã bắt xe đến trường trong trạng thái chưa ôn chữ nào.",
+        "citedRules": ["bus_stop_rules"]
+      },
+      {
+        "index": 3,
+        "scene": "school",
+        "sceneName": "Trường học",
+        "character": "lan",
+        "prevState": "unprepared",
+        "nextState": "failed_exam",
+        "timeStatus": "09:00",
+        "emoji": "📝😰",
+        "narration": "Lan bước vào phòng thi với cái đầu trống rỗng và nhận điểm kém.",
+        "citedRules": ["school_rules"]
+      }
+    ],
+    "expected_passed": true,
+    "expected_min_score": 100,
+    "expected_issue_keywords": []
+  },
+  {
+    "id": "JC-06",
+    "description": "Level 2 library sabotage: bedroom -> library -> school causes Lan to study and pass exam (violates failed_exam goal)",
+    "level_id": "level_2_lan_low_grade",
+    "panels": [
+      {
+        "index": 1,
+        "scene": "bedroom",
+        "sceneName": "Phòng ngủ",
+        "character": "lan",
+        "prevState": "normal",
+        "nextState": "unprepared",
+        "timeStatus": "02:30",
+        "emoji": "🎮🌙",
+        "narration": "Lan thức khuya chơi game chưa ôn bài.",
+        "citedRules": ["bedroom_rules"]
+      },
+      {
+        "index": 2,
+        "scene": "library",
+        "sceneName": "Thư viện",
+        "character": "lan",
+        "prevState": "unprepared",
+        "nextState": "studied",
+        "timeStatus": "07:35",
+        "emoji": "📚💡",
+        "narration": "Lan tranh thủ ghé thư viện ôn tập tập trung trước giờ thi.",
+        "citedRules": ["library_rules"]
+      },
+      {
+        "index": 3,
+        "scene": "school",
+        "sceneName": "Trường học",
+        "character": "lan",
+        "prevState": "studied",
+        "nextState": "passed_exam",
+        "timeStatus": "09:00",
+        "emoji": "📝🌟",
+        "narration": "Nhờ ôn bài ở thư viện, Lan làm bài trơn tru và đạt điểm cao.",
+        "citedRules": ["school_rules"]
+      }
+    ],
+    "expected_passed": false,
+    "expected_min_score": 0,
+    "expected_issue_keywords": ["Thư viện", "passed_exam"]
+  }
+]
