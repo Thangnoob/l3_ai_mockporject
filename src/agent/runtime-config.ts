@@ -61,3 +61,27 @@ export const RULE_ANALYST_SUBAGENT_CONFIG: AgentRuntimeConfig = {
     maxSubagentDepth: 0,
   },
 };
+
+/**
+ * G5 Multi-Agent — Independent Judge Agent Configuration:
+ * Separation of duties: Judge runs in an isolated context with `actorRole="judge"`,
+ * can read `judge_only` rubrics and call `submit_level_result`,
+ * and NEVER mutates panel narration state (`update_character_state` excluded).
+ */
+export const JUDGE_AGENT_CONFIG: AgentRuntimeConfig = {
+  agentName: "judge-agent",
+  actorRole: "judge",
+  modelId: process.env.GEMINI_MODEL ?? process.env.OPENAI_MODEL ?? "gemini-3.5-flash-lite",
+  promptVersion: "1.1.0",
+  permissionMode: "safe_exec",
+  allowedTools: ["search_story_rules", "get_game_state", "submit_level_result"],
+  allowedRuleAccessLevels: ["public", "judge_only"],
+  limits: {
+    maxTurns: 4,
+    maxToolRetries: 1,
+    repeatLimit: 2,
+    budgetTokens: 8000,
+    deadlineMs: 25_000,
+    maxSubagentDepth: 0,
+  },
+};
